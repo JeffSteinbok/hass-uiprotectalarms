@@ -227,7 +227,11 @@ class PyUIProtectAlarms:
                 "rememberMe": True,
             }
 
-            _response, status_code = self.call_uiprotect_api(UIProtectApi.LOGIN, json_object=auth)
+            try:
+                _response, status_code = self.call_uiprotect_api(UIProtectApi.LOGIN, json_object=auth)
+            except requests.exceptions.RequestException as err:
+                self._is_authenticated = False
+                raise NvrError(f"Unable to connect to {self.base_url} for login") from err
             if status_code == 200:
                 self._is_authenticated = True
                 _LOGGER.debug("Authenticated successfully!")
