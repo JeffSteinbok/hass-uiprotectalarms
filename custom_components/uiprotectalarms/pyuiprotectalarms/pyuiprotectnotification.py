@@ -145,6 +145,8 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
 
             for receiver in receivers:
                 channels = receiver.get("channels", [])
+                if not isinstance(channels, list) or any(not isinstance(current, str) for current in channels):
+                    raise NvrError(f"Alarm {self._automation_id} has invalid notification receiver channels")
                 if enabled:
                     if channel not in channels:
                         receiver["channels"] = [*channels, channel]

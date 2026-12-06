@@ -124,3 +124,31 @@ class TestNotificationSwitch(IntegrationTestBase):
         assert email.is_on is True
         if read_fails:
             assert all(request.args[0] == UIProtectApi.GET_AUTOMATIONS for request in self.mock_api.call_args_list)
+
+    @pytest.mark.parametrize("invalid_channels", ["email", None, ["email", 42]])
+    def test_toggle_rejects_invalid_receiver_channels(self, alarm, invalid_channels):
+        """Reject malformed channels in the fresh alarm before sending any write."""
+        original = deepcopy(alarm.raw_details)
+        fresh = deepcopy(original)
+        fresh["actions"][0]["metadata"]["receivers"][1]["channels"] = invalid_channels
+        self.mock_api.side_effect = [(fresh, 200), (None, 200)]
+        push, email = get_notification_entries(self.manager.notifications)
+        notification = push.pyuiprotectalarms_notification
+        notification_state = deepcopy(notification.raw_details)
+
+        async def executor_job(func, *args):
+            return func(*args)
+
+        push.hass = Mock(async_add_executor_job=executor_job)
+        with (
+            patch.object(push, "async_write_ha_state") as write_state,
+            pytest.raises(HomeAssistantError, match="invalid notification receiver channels"),
+        ):
+            asyncio.run(push.async_turn_off())
+
+        assert self.mock_api.call_args_list == [call(UIProtectApi.GET_AUTOMATIONS, alarm.id)]
+        write_state.assert_not_called()
+        assert alarm.raw_details == original
+        assert notification.raw_details == notification_state
+        assert push.is_on is True
+        assert email.is_on is True
