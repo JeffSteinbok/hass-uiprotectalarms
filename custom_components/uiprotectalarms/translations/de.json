@@ -12,7 +12,8 @@
       }
     },
     "error": {
-      "invalid_auth": "Anmeldung fehlgeschlagen."
+      "invalid_auth": "Anmeldung fehlgeschlagen.",
+      "cannot_connect": "Verbindung zur UniFi Protect-Konsole fehlgeschlagen."
     },
     "abort": {
       "single_instance_allowed": "Es ist nur eine Instanz erlaubt."
