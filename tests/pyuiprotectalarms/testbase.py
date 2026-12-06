@@ -78,6 +78,9 @@ class TestBase:
         print(f'API call: {api} path={path} {json_object}')
         logger.debug('API call: %s path=%s %s', api, path, json_object)
 
+        if api == UIProtectApi.GET_GLOBAL_AUTOMATIONS:
+            return (None, 404)
+
         if api == UIProtectApi.GET_AUTOMATIONS:
             all_automations = call_json.get_response_from_file(self._api_response_file_name)
             # If a specific automation ID was requested, return just that one

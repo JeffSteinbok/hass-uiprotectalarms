@@ -5,12 +5,15 @@ LOGGER_NAME = "pyuiprotectalarms"
 
 UIPROTECT_API_PATH = "path"
 UIPROTECT_API_METHOD = "method"
+GLOBAL_AUTOMATIONS_PATH = "/api/v2/alarms/protect"
 
 class UIProtectApi(StrEnum):
     """UIProtect API endpoints."""
     LOGIN = "login"
     GET_AUTOMATIONS = "get_automations"
     UPDATE_AUTOMATION = "update_automation"
+    GET_GLOBAL_AUTOMATIONS = "get_global_automations"
+    UPDATE_GLOBAL_AUTOMATION = "update_global_automation"
     GET_NOTIFICATIONS = "get_notifications"
     UPDATE_NOTIFICATION = "update_notification"
     GET_USERS = "get_users"
@@ -26,6 +29,14 @@ UIPROTECT_APIS = {
     },
     UIProtectApi.UPDATE_AUTOMATION: {
         UIPROTECT_API_PATH: "/proxy/protect/api/automations",
+        UIPROTECT_API_METHOD: "patch",
+    },
+    UIProtectApi.GET_GLOBAL_AUTOMATIONS: {
+        UIPROTECT_API_PATH: GLOBAL_AUTOMATIONS_PATH,
+        UIPROTECT_API_METHOD: "get",
+    },
+    UIProtectApi.UPDATE_GLOBAL_AUTOMATION: {
+        UIPROTECT_API_PATH: GLOBAL_AUTOMATIONS_PATH,
         UIPROTECT_API_METHOD: "patch",
     },
     UIProtectApi.GET_NOTIFICATIONS: {

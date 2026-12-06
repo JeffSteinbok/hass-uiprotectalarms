@@ -242,16 +242,32 @@ class PyUIProtectAlarms:
         """Load automations from the Unifi Protect API."""
         _LOGGER.debug("PyUIProtectAlarms: load_automations")
 
-        response, status_code  = self.call_uiprotect_api(UIProtectApi.GET_AUTOMATIONS)
-        if status_code != 200 or not isinstance(response, list):
-            raise NvrError(f"Unable to load automations (status {status_code})")
-
         with self._automations_lock:
+            response, status = self.call_uiprotect_api(UIProtectApi.GET_GLOBAL_AUTOMATIONS)
+            if status == 200 and isinstance(response, list) and response:
+                if not all(
+                    isinstance(rule, dict) and isinstance(rule.get("id"), str)
+                    and isinstance(rule.get("title"), str)
+                    for rule in response
+                ):
+                    raise NvrError("Invalid Global Automations rule list")
+                self._update_automations(response, global_automation=True)
+                return True
+            if status not in (400, 401, 403, 404, 405, 501) and (status != 200 or response != []):
+                raise NvrError(f"Unable to load Global Automations (status {status})")
+            if status in (401, 403) and any(alarm.is_global for alarm in self._automations.values()):
+                raise NvrError(f"Access to Global Automations was denied (status {status})")
+
+            response, legacy_status = self.call_uiprotect_api(UIProtectApi.GET_AUTOMATIONS)
+            if legacy_status != 200 or not isinstance(response, list):
+                raise NvrError(
+                    f"Unable to load automations (Global status {status}, Local status {legacy_status})"
+                )
             self._update_automations(response)
 
         return True
 
-    def _update_automations(self, response: list) -> None:
+    def _update_automations(self, response: list, *, global_automation: bool = False) -> None:
         """Apply a complete alarm list. Call with _automations_lock held."""
         if not response and self._automations:
             # Far more likely a Protect glitch than every alarm being deleted:
@@ -269,7 +285,9 @@ class PyUIProtectAlarms:
             automation_obj : PyUIProtectAutomation = self._automations.get(automation_id) or None
             _LOGGER.debug("PyUIProtectAlarms: load_automations: automation_id=%s, automation_obj=%s", automation_id, automation_obj)
             if (automation_obj is None):
-                automation_obj = PyUIProtectAutomation(automation_details, self)
+                automation_obj = PyUIProtectAutomation(
+                    automation_details, self, global_automation=global_automation
+                )
 
                 if (self.automation_rule_prefix is None or automation_obj.name.startswith(self.automation_rule_prefix)):
                     self._automations[automation_obj.id] = automation_obj
@@ -350,6 +368,8 @@ class PyUIProtectAlarms:
         notification_types = {}
         
         for automation in list(self._automations.values()):
+            if automation.is_global:
+                continue
             if not hasattr(automation, 'raw_details') or not automation.raw_details:
                 _LOGGER.debug("Automation %s has no raw_details, skipping", automation.name)
                 continue

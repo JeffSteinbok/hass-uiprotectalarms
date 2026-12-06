@@ -14,8 +14,9 @@ Some key notes you should be aware of...
 * This integration simply exposes all Alarms as switches and you can enable/disable them.
 * This integration also doesn't automatically keep entities in sync with Unifi Protect. You'll have to manually set that up using the **Refresh** service exposed
 by this integration.
-* Will append *(Disabled)* to all Alarms it disables, so you can see in the UI Protect all.
-* The Alarm Manager in UniFi Protect must be set to **Local** mode. When it's set to **Global**, UniFi Protect rejects all alarm updates and toggling switches will fail.
+* In **Local Automations**, the integration appends *(Disabled)* to the name when it disables an alarm.
+* UniFi Protect 7.4 with UniFi OS 6.1 migrates alarm rules to **Global Automations**. The integration uses the UniFi OS alarm API for these rules. The configured local account needs access to that API, which may require the console's Super Admin role.
+* UniFi OS assigns Global Automations different rule IDs. After migration, check any Home Assistant automations or dashboards that referenced the old switches and update their entity IDs if needed. Per-alarm notification switches derived from Local alarm rules are available only in Local mode.
 
 ## Table of Contents
 - [Installation](#installation)

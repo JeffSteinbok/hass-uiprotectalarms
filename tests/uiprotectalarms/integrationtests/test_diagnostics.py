@@ -144,7 +144,7 @@ class TestDiagnostics(IntegrationTestBase):
 
     def test_diagnostics_with_mocked_manager(self):
         """Works against a plain mock that only offers the manager's public API."""
-        alarm = MagicMock(id="alarm-1", enabled=True, raw_details={"id": "alarm-1", "userId": "fake-uid"})
+        alarm = MagicMock(id="alarm-1", enabled=True, is_global=False, raw_details={"id": "alarm-1", "userId": "fake-uid"})
         alarm.name = "Front Door"
         manager = MagicMock(
             automations={"alarm-1": alarm}, notifications={}, users=[], automation_rule_prefix="HA"
@@ -160,7 +160,7 @@ class TestDiagnostics(IntegrationTestBase):
 
     def test_diagnostics_redacts_webhook_actions(self):
         """URLs and credentials in non-notification actions never leave the system."""
-        alarm = MagicMock(id="alarm-webhook", enabled=True, raw_details=WEBHOOK_ALARM)
+        alarm = MagicMock(id="alarm-webhook", enabled=True, is_global=False, raw_details=WEBHOOK_ALARM)
         alarm.name = "Webhook Alarm"
         manager = MagicMock(
             automations={"alarm-webhook": alarm}, notifications={}, users=[], automation_rule_prefix=None
@@ -207,7 +207,7 @@ class TestDiagnostics(IntegrationTestBase):
                 },
             ],
         }
-        alarm = MagicMock(id="alarm-notify", enabled=True, raw_details=notification_alarm)
+        alarm = MagicMock(id="alarm-notify", enabled=True, is_global=False, raw_details=notification_alarm)
         alarm.name = "Notify Alarm"
         manager = MagicMock(
             automations={"alarm-notify": alarm}, notifications={}, users=[], automation_rule_prefix=None
@@ -241,7 +241,7 @@ class TestDiagnostics(IntegrationTestBase):
             "conditions": [{"condition": {"devices": ["fake-device-1", "fake-device-2"]}}],
             "network": {"IPv4": "fake-ipv4-value", "ipv6": "fake-ipv6-value", "DeviceID": "fake-device-3"},
         }
-        alarm = MagicMock(id="alarm-net", enabled=False, raw_details=raw_details)
+        alarm = MagicMock(id="alarm-net", enabled=False, is_global=False, raw_details=raw_details)
         alarm.name = "Network Alarm"
         manager = MagicMock(
             automations={"alarm-net": alarm}, notifications={}, users=[], automation_rule_prefix=None

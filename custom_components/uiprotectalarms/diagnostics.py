@@ -72,7 +72,7 @@ def _get_diagnostics(manager: PyUIProtectAlarms) -> dict[str, Any]:
                 "id": alarm.id,
                 "name": alarm.name,
                 "enabled": alarm.enabled,
-                "raw_details": _redact_alarm(alarm.raw_details),
+                "raw_details": REDACTED if alarm.is_global else _redact_alarm(alarm.raw_details),
             }
             for alarm in alarms
         ],
