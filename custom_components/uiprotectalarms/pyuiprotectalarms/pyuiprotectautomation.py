@@ -105,24 +105,19 @@ class PyUIProtectAutomation(PyUIProtectBaseObject):
 
     def _set_global_enabled(self, value: bool) -> None:
         """Pause or resume the Global Automation."""
-        rule = self._read_global_rule()
-        editable_fields = ("title", "triggers_data", "actions_data", "scope", "suppression", "restriction")
-        details = {key: rule[key] for key in editable_fields if key in rule}
         paused = not value
-        details["is_paused"] = paused
-        response, status = self._uiProtectAlarms.call_uiprotect_api(
-            UIProtectApi.UPDATE_GLOBAL_AUTOMATION, self._id, details
+        _, status = self._uiProtectAlarms.call_uiprotect_api(
+            UIProtectApi.SET_GLOBAL_AUTOMATION_PAUSED, f"{self._id}/paused", {"paused": paused}
         )
         if status not in (200, 204):
             hint = " Check the account's UniFi OS Alarm Manager permissions." if status in (401, 403) else ""
             raise NvrError(f"Unable to update Global Automation {self._id} (status {status}).{hint}")
-        if not isinstance(response, dict) or response.get("is_paused") is not paused:
-            response = self._read_global_rule()
+        rule = self._read_global_rule()
         # Protect's rule schema treats null or an omitted pause flag as active.
-        confirmed = response.get("is_paused")
+        confirmed = rule.get("is_paused")
         if confirmed is not paused and (paused or confirmed is not None):
             raise NvrError(f"UniFi Protect did not confirm the new state of Global Automation {self._id}")
-        self.handle_server_update_base({**rule, **response, "is_paused": paused})
+        self.handle_server_update_base(rule)
 
     @property
     def id(self):

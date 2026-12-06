@@ -13,7 +13,7 @@ class UIProtectApi(StrEnum):
     GET_AUTOMATIONS = "get_automations"
     UPDATE_AUTOMATION = "update_automation"
     GET_GLOBAL_AUTOMATIONS = "get_global_automations"
-    UPDATE_GLOBAL_AUTOMATION = "update_global_automation"
+    SET_GLOBAL_AUTOMATION_PAUSED = "set_global_automation_paused"
     GET_NOTIFICATIONS = "get_notifications"
     UPDATE_NOTIFICATION = "update_notification"
     GET_USERS = "get_users"
@@ -35,9 +35,9 @@ UIPROTECT_APIS = {
         UIPROTECT_API_PATH: GLOBAL_AUTOMATIONS_PATH,
         UIPROTECT_API_METHOD: "get",
     },
-    UIProtectApi.UPDATE_GLOBAL_AUTOMATION: {
+    UIProtectApi.SET_GLOBAL_AUTOMATION_PAUSED: {
         UIPROTECT_API_PATH: GLOBAL_AUTOMATIONS_PATH,
-        UIPROTECT_API_METHOD: "patch",
+        UIPROTECT_API_METHOD: "put",
     },
     UIProtectApi.GET_NOTIFICATIONS: {
         UIPROTECT_API_PATH: "/proxy/protect/api/notifications",

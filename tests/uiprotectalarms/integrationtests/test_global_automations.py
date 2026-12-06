@@ -36,12 +36,12 @@ def console():
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_global_switch_updates_fresh_rule(console, enabled):
-    """Use the Global rule ID and preserve the current rule configuration."""
+def test_global_switch_uses_pause_endpoint(console, enabled):
+    """Send only the pause flag and apply the rule read back from Protect."""
     manager, api = console
     initial = {**GLOBAL_RULE, "is_paused": enabled}
-    fresh = {**initial, "title": "Renamed in Protect", "scope": {"mode": "selected"}}
-    api.side_effect = [([initial], 200), ([fresh], 200), ({"is_paused": not enabled}, 200)]
+    fresh = {**initial, "is_paused": not enabled, "title": "Renamed in Protect"}
+    api.side_effect = [([initial], 200), ({}, 200), ([fresh], 200)]
 
     manager.load_automations()
     entity, = get_entries(manager.automations)
@@ -53,29 +53,21 @@ def test_global_switch_updates_fresh_rule(console, enabled):
         entity.turn_off()
 
     assert entity.is_on is enabled
-    assert entity.pyuiprotectalarms_automation.name == fresh["title"]
+    assert entity.pyuiprotectalarms_automation.raw_details == fresh
     headers = api.call_args.args[-1]
     assert api.call_args_list == [
         call(manager.base_url, GLOBAL_PATH, "get", {}, headers),
+        call(manager.base_url, f"{GLOBAL_PATH}/{RULE_ID}/paused", "put", {"paused": not enabled}, headers),
         call(manager.base_url, GLOBAL_PATH, "get", {}, headers),
-        call(manager.base_url, f"{GLOBAL_PATH}/{RULE_ID}", "patch", {
-            "title": fresh["title"],
-            "is_paused": not enabled,
-            "triggers_data": fresh["triggers_data"],
-            "actions_data": fresh["actions_data"],
-            "scope": fresh["scope"],
-            "suppression": fresh["suppression"],
-            "restriction": fresh["restriction"],
-        }, headers),
     ]
 
 
 @pytest.mark.parametrize(
     "replies",
     [
-        [([], 200)],
-        [([GLOBAL_RULE], 200), (None, 400)],
-        [([GLOBAL_RULE], 200), (None, 204), ([GLOBAL_RULE], 200)],
+        [(None, 204), ([], 200)],
+        [(None, 400)],
+        [(None, 204), ([GLOBAL_RULE], 200)],
     ],
 )
 def test_failed_global_toggle_keeps_state(console, replies):
@@ -97,7 +89,7 @@ def test_global_resume_confirms_no_content_with_readback(console):
     manager, api = console
     paused = {**GLOBAL_RULE, "is_paused": True}
     resumed = {key: value for key, value in GLOBAL_RULE.items() if key != "is_paused"}
-    api.side_effect = [([paused], 200), ([paused], 200), (None, 204), ([resumed], 200)]
+    api.side_effect = [([paused], 200), (None, 204), ([resumed], 200)]
 
     manager.load_automations()
     entity, = get_entries(manager.automations)
