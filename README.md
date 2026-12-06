@@ -32,14 +32,13 @@ On Home Assistant 2026.11 and later, add this integration as a custom repository
 
 1. Use the **Open in Marketplace** button above, or go to **Settings → Marketplace → Add from link** and enter `https://github.com/JeffSteinbok/hass-uiprotectalarms`.
 1. Connect GitHub if prompted. If Marketplace asks for a **Type**, choose **Integration**. Confirm the addition.
-1. Open the repository in Marketplace and select **Install**.
-1. Restart Home Assistant and configure the integration from the **Add Integration** flow.
+1. Open the repository in Marketplace and select **Install** to open the **Add Integration** flow immediately. Configure the integration from that flow. Restart Home Assistant after updates.
 
 #### Home Assistant 2026.10 and older (HACS)
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=JeffSteinbok&repository=hass-uiprotectalarms&category=integration)
+[![Open in HACS](https://img.shields.io/badge/HACS-Open%20repository-41BDF5.svg?style=for-the-badge)](https://my.home-assistant.io/redirect/hacs_repository/?owner=JeffSteinbok&repository=hass-uiprotectalarms&category=integration)
 
-1. Use the **Open in HACS** button or add `https://github.com/JeffSteinbok/hass-uiprotectalarms` as a custom repository in HACS with the category **Integration**.
+1. Use the **HACS Open repository** button to open the repository in HACS on Home Assistant 2026.10 or older. You can also add `https://github.com/JeffSteinbok/hass-uiprotectalarms` as a custom repository in HACS with the category **Integration**.
 1. Search for `jeffsteinbok/hass-uiprotectalarms` in HACS and install it.
 1. Restart Home Assistant and configure the integration from the **Add Integration** flow.
 
