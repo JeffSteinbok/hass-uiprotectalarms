@@ -61,10 +61,15 @@ jobs:
         echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
     
     - name: Push version bump
+      env:
+        VERSION: ${{ steps.bump.outputs.version }}
+        RELEASE_BRANCH: ${{ github.ref_name }}
       run: |
-        # Push the commit and tag created by bump2version
-        git push origin HEAD:${{ github.ref_name }}
-        git push origin --tags
+        # Publish the bump commit and its tag together.
+        if ! git push --atomic origin "HEAD:refs/heads/$RELEASE_BRANCH" "refs/tags/v$VERSION"; then
+          sleep 5
+          git push --atomic origin "HEAD:refs/heads/$RELEASE_BRANCH" "refs/tags/v$VERSION"
+        fi
     
     - name: Create GitHub Release
       uses: softprops/action-gh-release@v2
