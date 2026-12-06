@@ -6,16 +6,19 @@
 # pylint: disable=W0613
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
 from dataclasses import dataclass
 import logging
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .haimports import *  # pylint: disable=W0401,W0614
 from .pyuiprotectalarms import PyUIProtectAlarms
+from .pyuiprotectalarms.exceptions import UnifiProtectError
 from .pyuiprotectalarms.pyuiprotectnotification import PyUIProtectNotification
 from .baseentity import UIProtectAlarmsBaseEntityHA
 
-from .const import LOGGER, DOMAIN, PYUIPROTECTALARMS_MANAGER
+from .const import LOGGER
 
 _LOGGER = logging.getLogger(LOGGER)
 
@@ -109,29 +112,23 @@ class UIProtectAlarmsNotificationSwitchHA(UIProtectAlarmsBaseEntityHA, SwitchEnt
     ) -> None:
         """Turn the notification channel on."""
         _LOGGER.debug("Turning on %s %s", self.pyuiprotectalarms_notification.name, self.entity_description.key)
-        # Run the synchronous setter in executor to avoid blocking
-        await self.hass.async_add_executor_job(
-            setattr, 
-            self.pyuiprotectalarms_notification, 
-            self.entity_description.attr_name, 
-            True
-        )
-        # Update state manually after operation completes
-        # We're already in the event loop here, so this is safe
-        self.async_write_ha_state()
+        await self._async_set(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the notification channel off."""
         _LOGGER.debug(
             "Turning off %s %s", self.pyuiprotectalarms_notification.name, self.entity_description.key
         )
-        # Run the synchronous setter in executor to avoid blocking
-        await self.hass.async_add_executor_job(
-            setattr,
-            self.pyuiprotectalarms_notification,
-            self.entity_description.attr_name,
-            False
-        )
-        # Update state manually after operation completes
-        # We're already in the event loop here, so this is safe
+        await self._async_set(False)
+
+    async def _async_set(self, enabled: bool) -> None:
+        try:
+            await self.hass.async_add_executor_job(
+                setattr,
+                self.pyuiprotectalarms_notification,
+                self.entity_description.attr_name,
+                enabled,
+            )
+        except UnifiProtectError as err:
+            raise HomeAssistantError(f"UniFi Protect: could not switch {self.name}: {err}") from err
         self.async_write_ha_state()

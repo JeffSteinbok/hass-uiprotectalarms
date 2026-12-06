@@ -1,5 +1,6 @@
 """Uiprotectalarms API for controlling notifications."""
 
+from copy import deepcopy
 import logging
 from typing import TYPE_CHECKING
 
@@ -8,6 +9,7 @@ from .constants import (
         UIProtectApi
 )
 
+from .exceptions import NvrError
 from .pyuiprotectbaseobject import PyUIProtectBaseObject
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
@@ -55,13 +57,6 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
     @push_enabled.setter
     def push_enabled(self, value: bool):
         """Enable or disable push notifications."""
-        if self._raw_details is None:
-            return
-        
-        # Update local state first
-        self._push_enabled = value
-        
-        # Update via automation if available
         self._update_notification_channel("push", value)
     
     @property
@@ -72,13 +67,6 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
     @email_enabled.setter
     def email_enabled(self, value: bool):
         """Enable or disable email notifications."""
-        if self._raw_details is None:
-            return
-        
-        # Update local state first
-        self._email_enabled = value
-        
-        # Update via automation if available
         self._update_notification_channel("email", value)
 
     def _update_notification_channel(self, channel: str, enabled: bool):
@@ -93,6 +81,7 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
             self._update_notification_via_automation(channel, enabled)
             return
         
+        setattr(self, f"_{channel}_enabled", enabled)
         # Get list of users
         users = getattr(self._uiProtectAlarms, '_users', [])
         
@@ -144,93 +133,46 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
     
     def _update_notification_via_automation(self, channel: str, enabled: bool):
         """Update notification channel by updating the automation that contains it."""
-        if not hasattr(self, '_automation_id') or not self._automation_id:
-            return
-        
         automation = self._uiProtectAlarms.automations.get(self._automation_id)
-        if not automation or not automation.raw_details:
-            _LOGGER.error("Automation %s not found for notification update", self._automation_id)
-            return
-        
-        _LOGGER.debug("Updating channel %s to %s in automation %s", channel, enabled, self._automation_id)
-        
-        # Read current state from automation to preserve other channels
-        current_push_state = False
-        current_email_state = False
-        
-        actions = automation.raw_details.get("actions", [])
-        for action in actions:
+        if automation is None:
+            raise NvrError(f"Alarm {self._automation_id} is unavailable for notification update")
+
+        with automation.local_update_lock:
+            details = deepcopy(automation.read_local_details())
+            receivers = list(self._notification_receivers(details))
+            if not receivers:
+                raise NvrError(f"Alarm {self._automation_id} has no notification receivers")
+
+            for receiver in receivers:
+                channels = receiver.get("channels", [])
+                if enabled:
+                    if channel not in channels:
+                        receiver["channels"] = [*channels, channel]
+                else:
+                    receiver["channels"] = [current for current in channels if current != channel]
+
+            response, status = self._uiProtectAlarms.call_uiprotect_api(
+                UIProtectApi.UPDATE_AUTOMATION, self._automation_id, details
+            )
+            if status != 200:
+                raise NvrError(f"Unable to update alarm {self._automation_id} notifications (status {status})")
+
+            updated = {**details, **response} if isinstance(response, dict) else details
+            channels = {
+                current
+                for receiver in self._notification_receivers(updated)
+                for current in receiver.get("channels", [])
+            }
+            automation.handle_server_update_base(updated)
+            self.handle_server_update_base({**self._raw_details, "channels": sorted(channels)})
+
+    @staticmethod
+    def _notification_receivers(details: dict):
+        """Yield receivers from every notification action in an alarm."""
+        for action in details.get("actions", []):
             if action.get("type") == "SEND_NOTIFICATION":
-                metadata = action.get("metadata", {})
-                receivers = metadata.get("receivers", [])
-                
-                if receivers:
-                    current_channels = receivers[0].get("channels", [])
-                    if isinstance(current_channels, list):
-                        current_push_state = "push" in current_channels
-                        current_email_state = "email" in current_channels
-                        _LOGGER.debug("Current state from automation: push=%s, email=%s", 
-                                     current_push_state, current_email_state)
-                    break
-        
-        # Update with the new value for the specific channel, preserving the other
-        if channel == "push":
-            new_push_state = enabled
-            new_email_state = current_email_state
-        else:  # channel == "email"
-            new_push_state = current_push_state
-            new_email_state = enabled
-        
-        _LOGGER.debug("New state after update: push=%s, email=%s", new_push_state, new_email_state)
-        
-        # Update channels in all receivers for all users
-        for action in actions:
-            if action.get("type") == "SEND_NOTIFICATION":
-                metadata = action.get("metadata", {})
-                receivers = metadata.get("receivers", [])
-                
-                for receiver in receivers:
-                    channels = []
-                    if new_push_state:
-                        channels.append("push")
-                    if new_email_state:
-                        channels.append("email")
-                    
-                    receiver["channels"] = channels
-                    _LOGGER.debug("Updated receiver %s with channels: %s", receiver.get("user"), channels)
-        
-        # Update the automation
-        response, status_code = self._uiProtectAlarms.call_uiprotect_api(
-            UIProtectApi.UPDATE_AUTOMATION, 
-            self._automation_id, 
-            automation.raw_details
-        )
-        
-        if status_code == 200:
-            _LOGGER.info("Successfully updated notification %s (channel %s=%s) via automation %s for all users", 
-                        self._name, channel, enabled, self._automation_id)
-            if response:
-                automation.update_state(response)
-                # Update local notification state from response
-                actions = response.get("actions", [])
-                for action in actions:
-                    if action.get("type") == "SEND_NOTIFICATION":
-                        metadata = action.get("metadata", {})
-                        receivers = metadata.get("receivers", [])
-                        if receivers:
-                            updated_channels = receivers[0].get("channels", [])
-                            self._push_enabled = "push" in updated_channels
-                            self._email_enabled = "email" in updated_channels
-                            _LOGGER.debug("Updated local state: push=%s, email=%s", 
-                                         self._push_enabled, self._email_enabled)
-                            break
-            else:
-                _LOGGER.debug("No response from API, keeping local state: push=%s, email=%s", 
-                             self._push_enabled, self._email_enabled)
-        else:
-            _LOGGER.error("Failed to update automation %s, status: %s, response: %s", 
-                         self._automation_id, status_code, response)
-    
+                yield from action.get("metadata", {}).get("receivers", [])
+
     def _update_notification_single(self):
         """Update notification for current user only (fallback method)."""
         if self._raw_details is None or self._id is None:
