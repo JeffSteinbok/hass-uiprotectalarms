@@ -3,7 +3,7 @@
 [![CI Validation](https://github.com/JeffSteinbok/hass-uiprotectalarms/actions/workflows/ci.yaml/badge.svg)](https://github.com/JeffSteinbok/hass-uiprotectalarms/actions/workflows/ci.yaml)
 [![Release Automation](https://github.com/JeffSteinbok/hass-uiprotectalarms/actions/workflows/release.yaml/badge.svg)](https://github.com/JeffSteinbok/hass-uiprotectalarms/actions/workflows/release.yaml)
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
+[![Open in Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JeffSteinbok&repository=hass-uiprotectalarms&category=integration)
 
 This integration is heavily based on the work done on the official (unofficial) Unifi Protect Python library here:  https://github.com/uilibs/uiprotect.
 
@@ -26,11 +26,22 @@ by this integration.
 <a name="installation"></a>
 ## Installation
 
-### HACS (Recommended)
+### Marketplace (Recommended)
 
-1. Add this repository to HACS *AS A CUSTOM REPOSITORY*.
-1. Search for *jeffsteinbok/hass-uiprotectalarms*, and choose type *Integration*. 
-1. Reboot Home Assistant and configure from the "Add Integration" flow.
+On Home Assistant 2026.11 and later, add this integration as a custom repository in Marketplace.
+
+1. Use the **Open in Marketplace** button above, or go to **Settings → Marketplace → Add from link** and enter `https://github.com/JeffSteinbok/hass-uiprotectalarms`.
+1. Connect GitHub if prompted. If Marketplace asks for a **Type**, choose **Integration**. Confirm the addition.
+1. Open the repository in Marketplace and select **Install**.
+1. Restart Home Assistant and configure the integration from the **Add Integration** flow.
+
+#### Home Assistant 2026.10 and older (HACS)
+
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=JeffSteinbok&repository=hass-uiprotectalarms&category=integration)
+
+1. Use the **Open in HACS** button or add `https://github.com/JeffSteinbok/hass-uiprotectalarms` as a custom repository in HACS with the category **Integration**.
+1. Search for `jeffsteinbok/hass-uiprotectalarms` in HACS and install it.
+1. Restart Home Assistant and configure the integration from the **Add Integration** flow.
 
 ### Manually
 Copy the `uiprotectalarms` directory into your `/config/custom_components` directory, then restart your HomeAssistant Core.
