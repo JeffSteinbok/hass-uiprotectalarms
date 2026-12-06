@@ -1,7 +1,9 @@
 """Global Automations discovery and Home Assistant switch behavior."""
+import json
 from unittest.mock import call, patch
 
 import pytest
+import requests
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.uiprotectalarms.pyuiprotectalarms import PyUIProtectAlarms
@@ -128,3 +130,33 @@ def test_global_read_outage_preserves_switches(console):
         manager.load_automations()
 
     assert manager.automations == {RULE_ID: original}
+
+
+def test_non_json_global_readback_surfaces_switch_error():
+    """A malformed HTTP 200 uses HA's switch error path and preserves state."""
+    manager = PyUIProtectAlarms("console.example", "test-user", "test-password")
+    initial = requests.Response()
+    initial.status_code = 200
+    initial._content = json.dumps([GLOBAL_RULE]).encode()
+    paused = requests.Response()
+    paused.status_code = 204
+    malformed = requests.Response()
+    malformed.status_code = 200
+    malformed._content = b"<html>unexpected response</html>"
+    with (
+        patch.object(manager, "is_authenticated", return_value=True),
+        patch.object(requests, "get", return_value=initial) as get,
+        patch.object(requests, "put", return_value=paused),
+    ):
+        manager.load_automations()
+        entity, = get_entries(manager.automations)
+        get.return_value = malformed
+
+        with pytest.raises(
+            HomeAssistantError,
+            match=r"GET /api/v2/alarms/protect returned invalid JSON \(HTTP 200\)",
+        ) as exc_info:
+            entity.turn_off()
+
+    assert entity.is_on is True
+    assert malformed.text not in str(exc_info.value)

@@ -9,7 +9,7 @@ import jwt
 import requests
 import urllib3
 
-from .exceptions import *
+from .exceptions import NvrError
 from .constants import GLOBAL_AUTOMATIONS_PATH
 
 # Initialize logger using standard Python logging pattern
@@ -190,6 +190,16 @@ class Helpers:
         return response_object
     
     @staticmethod
+    def decode_json_response(response: requests.Response, method: str, api: str):
+        """Parse a JSON response and report failures without exposing the body."""
+        try:
+            return response.json()
+        except requests.exceptions.JSONDecodeError:
+            raise NvrError(
+                f"{method.upper()} {api} returned invalid JSON (HTTP {response.status_code})"
+            ) from None
+
+    @staticmethod
     def call_json_api(
         url: str,
         api: str,
@@ -210,6 +220,9 @@ class Helpers:
             
         Returns:
             Tuple of (parsed JSON response dict or None, HTTP status code)
+
+        Raises:
+            NvrError: If a non-empty HTTP 200 response contains invalid JSON.
         """
         response_object = None
         response = None
@@ -222,7 +235,7 @@ class Helpers:
             if response_object.status_code == 200:
                 status_code = 200
                 if response_object.content:
-                    response = response_object.json()
+                    response = Helpers.decode_json_response(response_object, method, api)
                     _LOGGER.debug(
                         "API response: \n\n  %s \n ",
                         json.dumps(Helpers._loggable_payload(api, response)),

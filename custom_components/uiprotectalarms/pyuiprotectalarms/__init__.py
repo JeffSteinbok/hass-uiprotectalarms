@@ -170,18 +170,20 @@ class PyUIProtectAlarms:
             json_object = {}
 
         if (api == UIProtectApi.LOGIN):
+            login_path = UIPROTECT_APIS[api][UIPROTECT_API_PATH]
+            login_method = UIPROTECT_APIS[api][UIPROTECT_API_METHOD]
             response_obj = Helpers.call_api(
                 self.base_url,
-                UIPROTECT_APIS[api][UIPROTECT_API_PATH],
-                UIPROTECT_APIS[api][UIPROTECT_API_METHOD],
+                login_path,
+                login_method,
                 json_object,
                 None,
             )
             if (response_obj.status_code == 200):
-                # Unfortunate hack here to set the last token cookie here...
+                response = Helpers.decode_json_response(response_obj, login_method, login_path)
                 self._update_last_token_cookie(response_obj)
                 self._is_authenticated = True
-                return response_obj.json(), response_obj.status_code
+                return response, response_obj.status_code
             return None, response_obj.status_code
 
         full_path = UIPROTECT_APIS[api][UIPROTECT_API_PATH]

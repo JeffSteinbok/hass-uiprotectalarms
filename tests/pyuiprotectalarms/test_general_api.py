@@ -6,13 +6,40 @@ and methods needed to run the tests.
 """
 # import utils
 import logging
-from unittest.mock import call
+from unittest.mock import call, patch
+
+import pytest
+import requests
+
+from custom_components.uiprotectalarms.pyuiprotectalarms import PyUIProtectAlarms
+from custom_components.uiprotectalarms.pyuiprotectalarms.exceptions import NvrError
+from custom_components.uiprotectalarms.pyuiprotectalarms.helpers import Helpers
+
 from .testbase import TestBase
 from .imports import UIProtectApi
 
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+
+
+def test_authenticate_rejects_non_json_response():
+    """A proxy's HTML reply surfaces through the integration's setup error path."""
+    manager = PyUIProtectAlarms("console.example", "test-user", "test-password")
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b"<html>unexpected login response</html>"
+
+    with (
+        patch.object(Helpers, "call_api", return_value=response),
+        pytest.raises(
+            NvrError, match=r"^POST /api/auth/login returned invalid JSON \(HTTP 200\)$"
+        ),
+    ):
+        manager.authenticate()
+
+    assert not manager.is_authenticated()
+
 
 class TestGeneralAPI(TestBase):
     def test_get_automations(self):
