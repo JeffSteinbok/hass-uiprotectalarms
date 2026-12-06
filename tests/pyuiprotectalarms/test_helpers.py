@@ -1,8 +1,29 @@
 """Test helpers for PyUIProtectAlarms."""
+from unittest.mock import patch
+
+import pytest
+import requests
+
+from custom_components.uiprotectalarms.pyuiprotectalarms.exceptions import NvrError
+
 from  .imports import Helpers
 
 class TestHelpers:
     """Test helpers for PyUIProtectAlarms."""
+
+    def test_non_json_local_response_reports_endpoint(self):
+        """Identify a broken JSON contract on the Local Automations endpoint."""
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"incomplete":'
+        with (
+            patch.object(Helpers, "call_api", return_value=response),
+            pytest.raises(
+                NvrError,
+                match=r"GET /proxy/protect/api/automations returned invalid JSON \(HTTP 200\)",
+            ),
+        ):
+            Helpers.call_json_api("https://console.example", "/proxy/protect/api/automations", "get")
 
     def test_redactor(self):
         """Test redactor function."""
