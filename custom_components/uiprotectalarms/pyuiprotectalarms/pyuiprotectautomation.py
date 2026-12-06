@@ -1,6 +1,7 @@
 """Uiprotectalarms API for controling fans."""
 
 import logging
+from threading import Lock
 from typing import TYPE_CHECKING, Dict
 
 from .constants import (
@@ -26,6 +27,7 @@ class PyUIProtectAutomation(PyUIProtectBaseObject):
         super().__init__(details, PyUIProtectAlarms)
 
         self.is_global = global_automation
+        self.local_update_lock = Lock()
         self._name : str = None
         self._enabled : bool = None
         self._id : str = None
@@ -52,26 +54,11 @@ class PyUIProtectAutomation(PyUIProtectBaseObject):
             self._set_global_enabled(value)
             return
 
-        # Refresh from the server before updating to avoid overwriting concurrent changes
-        # made directly in UniFi Protect since the integration was last loaded.
-        refresh_response, refresh_status = self._uiProtectAlarms.call_uiprotect_api(
-            UIProtectApi.GET_AUTOMATIONS, self._id
-        )
-        if refresh_status != 200 or not isinstance(refresh_response, dict):
-            # Some Protect versions have no single-alarm endpoint (404):
-            # read the full list and pick this alarm from it
-            _LOGGER.debug("Single alarm read failed (status %s), reading full list", refresh_status)
-            list_response, list_status = self._uiProtectAlarms.call_uiprotect_api(
-                UIProtectApi.GET_AUTOMATIONS
-            )
-            if list_status != 200 or not isinstance(list_response, list):
-                raise NvrError(f"Unable to read alarm {self._id} before update (status {list_status})")
-            refresh_response = next((a for a in list_response if a.get("id") == self._id), None)
-            if refresh_response is None:
-                raise NvrError(f"Alarm {self._id} no longer exists in UniFi Protect")
+        with self.local_update_lock:
+            self._set_local_enabled(value)
 
-        _LOGGER.debug("Refreshed automation %s before update", self._id)
-        details = dict(refresh_response)
+    def _set_local_enabled(self, value: bool) -> None:
+        details = dict(self.read_local_details())
         name = details.get("name", self._name) or ""
 
         # If the automation is disabled, add (Disabled) to the name, and remove it if enabled.
@@ -91,6 +78,29 @@ class PyUIProtectAutomation(PyUIProtectBaseObject):
 
         # Only change local state once Protect accepted the change
         self.handle_server_update_base(response if response else details)
+
+    def read_local_details(self) -> dict:
+        """Fetch the current Local Automation before editing it."""
+        # Refresh from the server before updating to avoid overwriting concurrent changes
+        # made directly in UniFi Protect since the integration was last loaded.
+        refresh_response, refresh_status = self._uiProtectAlarms.call_uiprotect_api(
+            UIProtectApi.GET_AUTOMATIONS, self._id
+        )
+        if refresh_status != 200 or not isinstance(refresh_response, dict):
+            # Some Protect versions have no single-alarm endpoint (404):
+            # read the full list and pick this alarm from it
+            _LOGGER.debug("Single alarm read failed (status %s), reading full list", refresh_status)
+            list_response, list_status = self._uiProtectAlarms.call_uiprotect_api(
+                UIProtectApi.GET_AUTOMATIONS
+            )
+            if list_status != 200 or not isinstance(list_response, list):
+                raise NvrError(f"Unable to read alarm {self._id} before update (status {list_status})")
+            refresh_response = next((a for a in list_response if isinstance(a, dict) and a.get("id") == self._id), None)
+            if refresh_response is None:
+                raise NvrError(f"Alarm {self._id} no longer exists in UniFi Protect")
+
+        _LOGGER.debug("Refreshed automation %s before update", self._id)
+        return refresh_response
 
     def _read_global_rule(self) -> dict:
         """Read the current rule from the Global Automations list."""

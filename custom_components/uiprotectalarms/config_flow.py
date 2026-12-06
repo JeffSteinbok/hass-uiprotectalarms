@@ -13,6 +13,7 @@ from .const import (
     DEFAULT_NOTIFICATION_SWITCHES
 )
 from .pyuiprotectalarms import PyUIProtectAlarms
+from .pyuiprotectalarms.exceptions import NotAuthorized, UnifiProtectError
 
 _LOGGER = logging.getLogger("uiprotectalarms")
 
@@ -62,7 +63,12 @@ class UiprotectalarmsFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         pyuiprotectalarms_manager = PyUIProtectAlarms(self._host,
                                                       self._username, 
                                                       self._password)
-        authenticate = await self.hass.async_add_executor_job(pyuiprotectalarms_manager.authenticate)
+        try:
+            authenticate = await self.hass.async_add_executor_job(pyuiprotectalarms_manager.authenticate)
+        except NotAuthorized:
+            return self._show_form(errors={"base": "invalid_auth"})
+        except UnifiProtectError:
+            return self._show_form(errors={"base": "cannot_connect"})
         if not authenticate:
             return self._show_form(errors={"base": "invalid_auth"})
 
