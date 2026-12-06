@@ -106,6 +106,21 @@ class TestLogRedaction:
         assert "API response" in debug_log.text
         _assert_no_secrets(debug_log.text)
 
+    def test_global_automation_payload_stays_out_of_debug_log(self, debug_log):
+        """Global actions may carry secrets under user-defined field names."""
+        payload = {"actions_data": [[{"data": {"custom": "private-webhook-content"}}]]}
+        with patch(REQUESTS_PATH) as mock_requests:
+            mock_requests.patch.return_value = _mock_response(payload)
+            response, status = Helpers.call_json_api(
+                "https://protect.invalid", "/api/v2/alarms/protect/rule-id",
+                "patch", payload, dict(HEADERS),
+            )
+
+        assert status == 200
+        assert response == payload
+        assert mock_requests.patch.call_args.kwargs["json"] == payload
+        assert "private-webhook-content" not in debug_log.text
+
     def test_call_uiprotect_api_debug_log_has_no_session_secrets(self, debug_log):
         """The session cookie and CSRF token sent with every call stay out of the log."""
         session_cookie = jwt.encode({"exp": int(time.time()) + 3600}, "test", algorithm="HS256")

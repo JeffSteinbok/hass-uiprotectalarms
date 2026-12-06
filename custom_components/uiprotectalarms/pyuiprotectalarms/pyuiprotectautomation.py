@@ -19,9 +19,13 @@ if TYPE_CHECKING:
 class PyUIProtectAutomation(PyUIProtectBaseObject):
     """Class to represent a Unifi Protect Alarm Automation."""
 
-    def __init__(self, details: Dict[str, list], PyUIProtectAlarms: "PyUIProtectAlarms"):
+    def __init__(
+        self, details: Dict[str, list], PyUIProtectAlarms: "PyUIProtectAlarms",
+        *, global_automation: bool = False,
+    ):
         super().__init__(details, PyUIProtectAlarms)
 
+        self.is_global = global_automation
         self._name : str = None
         self._enabled : bool = None
         self._id : str = None
@@ -44,6 +48,9 @@ class PyUIProtectAutomation(PyUIProtectBaseObject):
     @enabled.setter
     def enabled(self, value: bool):
         """Enable or disable the automation."""
+        if self.is_global:
+            self._set_global_enabled(value)
+            return
 
         # Refresh from the server before updating to avoid overwriting concurrent changes
         # made directly in UniFi Protect since the integration was last loaded.
@@ -85,6 +92,33 @@ class PyUIProtectAutomation(PyUIProtectBaseObject):
         # Only change local state once Protect accepted the change
         self.handle_server_update_base(response if response else details)
 
+    def _read_global_rule(self) -> dict:
+        """Read the current rule from the Global Automations list."""
+        rules, status = self._uiProtectAlarms.call_uiprotect_api(UIProtectApi.GET_GLOBAL_AUTOMATIONS)
+        if status != 200 or not isinstance(rules, list):
+            hint = " Check the account's UniFi OS Alarm Manager permissions." if status in (401, 403) else ""
+            raise NvrError(f"Unable to read Global Automation {self._id} (status {status}).{hint}")
+        for rule in rules:
+            if isinstance(rule, dict) and rule.get("id") == self._id:
+                return rule
+        raise NvrError(f"Global Automation {self._id} no longer exists in UniFi Protect")
+
+    def _set_global_enabled(self, value: bool) -> None:
+        """Pause or resume the Global Automation."""
+        paused = not value
+        _, status = self._uiProtectAlarms.call_uiprotect_api(
+            UIProtectApi.SET_GLOBAL_AUTOMATION_PAUSED, f"{self._id}/paused", {"paused": paused}
+        )
+        if status not in (200, 204):
+            hint = " Check the account's UniFi OS Alarm Manager permissions." if status in (401, 403) else ""
+            raise NvrError(f"Unable to update Global Automation {self._id} (status {status}).{hint}")
+        rule = self._read_global_rule()
+        # Protect's rule schema treats null or an omitted pause flag as active.
+        confirmed = rule.get("is_paused")
+        if confirmed is not paused and (paused or confirmed is not None):
+            raise NvrError(f"UniFi Protect did not confirm the new state of Global Automation {self._id}")
+        self.handle_server_update_base(rule)
+
     @property
     def id(self):
         """Return the id of the device."""
@@ -101,5 +135,5 @@ class PyUIProtectAutomation(PyUIProtectBaseObject):
 
         self._raw_details = state
         self._id = state.get("id")
-        self._enabled = state.get("enable")
-        self._name = state.get("name")
+        self._enabled = not state.get("is_paused") if self.is_global else state.get("enable")
+        self._name = state.get("title" if self.is_global else "name")

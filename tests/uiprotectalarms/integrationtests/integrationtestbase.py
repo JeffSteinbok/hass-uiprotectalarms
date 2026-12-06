@@ -11,6 +11,7 @@ import pytest
 
 from .imports import PyUIProtectAlarms
 from . import defaults
+from custom_components.uiprotectalarms.pyuiprotectalarms.constants import UIProtectApi
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,8 @@ class IntegrationTestBase:
             Tuple of (response dict, status code)
         """
         logger.debug('API call: %s %s %s', api, path, json_object)
+        if api == UIProtectApi.GET_GLOBAL_AUTOMATIONS:
+            return (None, 404)
         
         if self._api_response_file_name:
             import json

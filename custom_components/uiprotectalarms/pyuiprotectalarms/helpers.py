@@ -10,6 +10,7 @@ import requests
 import urllib3
 
 from .exceptions import *
+from .constants import GLOBAL_AUTOMATIONS_PATH
 
 # Initialize logger using standard Python logging pattern
 _LOGGER = logging.getLogger(__name__)
@@ -82,6 +83,13 @@ class Helpers:
         return data
 
     @classmethod
+    def _loggable_payload(cls, api: str, data):
+        """Hide Global Automation action data, which can contain arbitrary webhook payloads."""
+        if api == GLOBAL_AUTOMATIONS_PATH or api.startswith(GLOBAL_AUTOMATIONS_PATH + "/"):
+            return cls.REDACTED
+        return cls.redact_data(data)
+
+    @classmethod
     def redactor(cls, stringvalue: str) -> str:
         """Redact sensitive information from a JSON string for safe logging.
 
@@ -138,7 +146,7 @@ class Helpers:
                 "API call headers: \n  %s", json.dumps(Helpers.redact_data(headers))
             )
             _LOGGER.debug(
-                "API call json: \n  %s", json.dumps(Helpers.redact_data(json_object))
+                "API call json: \n  %s", json.dumps(Helpers._loggable_payload(api, json_object))
             )
             if method.lower() == "get":
                 response_object = requests.get(
@@ -217,7 +225,7 @@ class Helpers:
                     response = response_object.json()
                     _LOGGER.debug(
                         "API response: \n\n  %s \n ",
-                        json.dumps(Helpers.redact_data(response)),
+                        json.dumps(Helpers._loggable_payload(api, response)),
                     )
             else:
                 # Return the real status code (e.g. 401) so callers can re-authenticate
