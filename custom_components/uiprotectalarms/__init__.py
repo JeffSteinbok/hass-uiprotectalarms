@@ -44,27 +44,29 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     from .pyuiprotectalarms.exceptions import UnifiProtectError  # pylint: disable=C0415
 
+    notification_switches = config_entry.options.get(
+        CONF_NOTIFICATION_SWITCHES, DEFAULT_NOTIFICATION_SWITCHES
+    )
+
     try:
         await hass.async_add_executor_job(pyuiprotectalarms_manager.authenticate)
         await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
+        if notification_switches:
+            # Either request can renew the login and raise UnifiProtectError.
+            load_users = await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
+            load_notifications = await hass.async_add_executor_job(
+                pyuiprotectalarms_manager.load_notifications
+            )
     except UnifiProtectError as err:
         # HA retries the setup later instead of leaving the integration dead
         raise ConfigEntryNotReady(f"UniFi Protect not reachable: {err}") from err
 
     _LOGGER.info("%d UIProtect automations found", len(pyuiprotectalarms_manager.automations))
 
-    notification_switches = config_entry.options.get(
-        CONF_NOTIFICATION_SWITCHES, DEFAULT_NOTIFICATION_SWITCHES
-    )
-
     if notification_switches:
-        # Load users first (needed for updating notifications for all users)
-        load_users = await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
         if load_users:
             _LOGGER.info("%d UIProtect users found", len(pyuiprotectalarms_manager.users))
 
-        # Load notifications (non-blocking, continue even if it fails)
-        load_notifications = await hass.async_add_executor_job(pyuiprotectalarms_manager.load_notifications)
         if load_notifications:
             _LOGGER.info("%d UIProtect notifications found", len(pyuiprotectalarms_manager.notifications))
             # Only clean up when the notification list loaded completely
