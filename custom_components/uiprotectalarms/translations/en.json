@@ -12,7 +12,8 @@
         }
       },
       "error": {
-        "invalid_auth": "Authentication failed."
+        "invalid_auth": "Authentication failed.",
+        "cannot_connect": "Failed to connect to the UniFi Protect console."
       },
       "abort": {
         "single_instance_allowed": "Only one instance is allowed."
