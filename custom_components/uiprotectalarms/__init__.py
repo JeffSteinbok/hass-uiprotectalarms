@@ -4,7 +4,7 @@ import logging
 import time
 from datetime import timedelta
 
-from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 
 from .haimports import *  # pylint: disable=W0401,W0614
@@ -42,7 +42,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     pyuiprotectalarms_manager = PyUIProtectAlarms(host, username, password)
     pyuiprotectalarms_manager.automation_rule_prefix = rule_prefix
 
-    from .pyuiprotectalarms.exceptions import UnifiProtectError  # pylint: disable=C0415
+    from .pyuiprotectalarms.exceptions import NotAuthorized, UnifiProtectError  # pylint: disable=C0415
 
     notification_switches = config_entry.options.get(
         CONF_NOTIFICATION_SWITCHES, DEFAULT_NOTIFICATION_SWITCHES
@@ -57,6 +57,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
             load_notifications = await hass.async_add_executor_job(
                 pyuiprotectalarms_manager.load_notifications
             )
+    except NotAuthorized as err:
+        raise ConfigEntryAuthFailed(str(err)) from err
     except UnifiProtectError as err:
         # HA retries the setup later instead of leaving the integration dead
         raise ConfigEntryNotReady(f"UniFi Protect not reachable: {err}") from err
@@ -117,10 +119,19 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         DOMAIN, SERVICE_REFRESH_ALARMS, async_refresh_automations
     )
 
+    auth_failed = False
+
     async def _async_periodic_sync(_now) -> None:
         """Keep HA in sync with changes made directly in Protect."""
+        nonlocal auth_failed
+        if auth_failed:
+            return
         try:
             await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
+        except NotAuthorized:
+            auth_failed = True
+            config_entry.async_start_reauth(hass)
+            return
         except UnifiProtectError as err:
             _LOGGER.warning("Periodic UniFi Protect alarm sync failed: %s", err)
             return
@@ -130,15 +141,16 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         async_track_time_interval(hass, _async_periodic_sync, SYNC_INTERVAL)
     )
 
-    # Apply changed options (e.g. notification switches on/off) right away
+    original_options = config_entry.options
+
+    async def _async_options_updated(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+        """Reload for an options change. Credential flows schedule their own reload."""
+        if config_entry.options != original_options:
+            await hass.config_entries.async_reload(config_entry.entry_id)
+
     config_entry.async_on_unload(config_entry.add_update_listener(_async_options_updated))
 
     return True
-
-
-async def _async_options_updated(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-    """Reload the integration when its options change."""
-    await hass.config_entries.async_reload(config_entry.entry_id)
 
 
 def _async_remove_stale_alarm_entities(

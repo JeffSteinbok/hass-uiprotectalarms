@@ -32,52 +32,68 @@ class UiprotectalarmsFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     # Home Assistant will call your migrate method if the version changes
     VERSION = 1
 
-    def __init__(self) -> None:
-        """Instantiate config flow."""
-        self._username = None
-        self._password = None
-        self._host = None
-        self._port = 443
-
-    @callback
-    def _show_form(self, errors=None):
-        """Show form to the user."""
-        return self.async_show_form(
-            step_id="user",
-            data_schema=DATA_SCHEMA,
-            errors=errors if errors else {},
-        )
+    async def _async_login_errors(self, data):
+        """Validate credentials and return the form errors, if any."""
+        manager = PyUIProtectAlarms(data[CONF_HOST], data[CONF_USERNAME], data[CONF_PASSWORD])
+        try:
+            if await self.hass.async_add_executor_job(manager.authenticate):
+                return {}
+        except NotAuthorized:
+            pass
+        except UnifiProtectError:
+            return {"base": "cannot_connect"}
+        return {"base": "invalid_auth"}
 
     async def async_step_user(self, user_input=None):
         """Handle a flow start."""
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
 
-        if user_input is None:
-            return self._show_form()
+        errors = {}
+        if user_input is not None:
+            errors = await self._async_login_errors(user_input)
+            if not errors:
+                return self.async_create_entry(title=user_input[CONF_HOST], data=user_input)
 
-        self._username = user_input[CONF_USERNAME]
-        self._password = user_input[CONF_PASSWORD]
-        self._host = user_input[CONF_HOST]
+        return self.async_show_form(step_id="user", data_schema=DATA_SCHEMA, errors=errors)
 
-        pyuiprotectalarms_manager = PyUIProtectAlarms(self._host,
-                                                      self._username, 
-                                                      self._password)
-        try:
-            authenticate = await self.hass.async_add_executor_job(pyuiprotectalarms_manager.authenticate)
-        except NotAuthorized:
-            return self._show_form(errors={"base": "invalid_auth"})
-        except UnifiProtectError:
-            return self._show_form(errors={"base": "cannot_connect"})
-        if not authenticate:
-            return self._show_form(errors={"base": "invalid_auth"})
+    async def async_step_reauth(self, entry_data):
+        """Start reauthentication for the existing entry."""
+        return await self.async_step_reauth_confirm()
 
-        return self.async_create_entry(
-            title=self._host,
-            data={CONF_USERNAME: self._username, 
-                  CONF_PASSWORD: self._password,
-                  CONF_HOST: self._host
-                  }
+    async def async_step_reauth_confirm(self, user_input=None):
+        """Validate a replacement password using the stored host and username."""
+        entry = self._get_reauth_entry()
+        errors = {}
+        if user_input is not None:
+            password_update = {CONF_PASSWORD: user_input[CONF_PASSWORD]}
+            errors = await self._async_login_errors(entry.data | password_update)
+            if not errors:
+                return self.async_update_reload_and_abort(entry, data_updates=password_update)
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Validate new connection details for the existing entry."""
+        entry = self._get_reconfigure_entry()
+        errors = {}
+        if user_input is not None:
+            errors = await self._async_login_errors(user_input)
+            if not errors:
+                return self.async_update_reload_and_abort(entry, data_updates=user_input)
+
+        suggestions = user_input if user_input is not None else entry.data
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                DATA_SCHEMA,
+                {CONF_HOST: suggestions[CONF_HOST], CONF_USERNAME: suggestions[CONF_USERNAME]},
+            ),
+            errors=errors,
         )
 
     @staticmethod

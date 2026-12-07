@@ -1,6 +1,20 @@
 {
     "config": {
       "step": {
+        "reauth_confirm": {
+          "title": "Reauthenticate UniFi Protect",
+          "data": {
+            "password": "[%key:common::config_flow::data::password%]"
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure UniFi Protect",
+          "data": {
+            "host": "Host",
+            "username": "Username",
+            "password": "[%key:common::config_flow::data::password%]"
+          }
+        },
         "user": {
           "title": "Enter Unifi Protect Username and Password",
           "data": {
@@ -14,7 +28,9 @@
         "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]"
       },
       "abort": {
-        "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]"
+        "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]",
+        "reauth_successful": "[%key:common::config_flow::abort::reauth_successful%]",
+        "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]"
       }
     },
     "options": {
