@@ -10,16 +10,12 @@ This integration is heavily based on the work done on the official (unofficial) 
 I wanted a quick solution for enabling and disabling alarms from HomeAssistant, and I didn't have the time at the moment to
 integrate it properly into the official library so I put this together.
 
-Some key notes you should be aware of...
-* This integration simply exposes all Alarms as switches and you can enable/disable them.
-* This integration also doesn't automatically keep entities in sync with UniFi Protect. You'll have to manually set that up using the **Refresh** service exposed
-by this integration.
-* In **Local Automations**, the integration appends *(Disabled)* to the name when it disables an alarm.
-* UniFi Protect 7.4 with UniFi OS 6.1 migrates alarm rules to **Global Automations**. The integration uses the UniFi OS alarm API for these rules. The configured local account needs access to that API, which may require the console's Super Admin role.
-* UniFi OS assigns Global Automations different rule IDs. After migration, check any Home Assistant automations or dashboards that referenced the old switches and update their entity IDs if needed. Per-alarm notification switches derived from Local alarm rules are available only in Local mode.
+The integration exposes UniFi Protect alarms as Home Assistant switches. It syncs the alarm list and state, along with available notification switches, every five minutes. To sync immediately, run the **Refresh alarms** action (`uiprotectalarms.refresh_alarms`).
 
 ## Table of Contents
 - [Installation](#installation)
+- [Setup](#setup)
+- [Troubleshooting](#troubleshooting)
 - [Debugging](#debugging)
 - [To Do](#todo)
 
@@ -45,19 +41,35 @@ On Home Assistant 2026.11 and later, add this integration as a custom repository
 ### Manually
 Copy the `uiprotectalarms` directory into your `/config/custom_components` directory, then restart your HomeAssistant Core.
 
+## Setup
+
+1. Create a local user on the UniFi console and give it permission to manage Protect alarms. **Global Automations** also requires access to the UniFi OS alarm API, which may require the console's **Super Admin** role.
+2. In Home Assistant, open the **Add Integration** flow for **UniFi Protect Alarm Integration**. Enter the console's hostname or IP address and the local user's username and password. The connection uses HTTPS on port 443 by default.
+3. Open the integration's options to adjust which switches are created:
+   - **Alarm name prefix** imports only alarms whose names start with the prefix you enter. Leave it blank to import all alarms.
+   - **Create push and email notification switches** is enabled by default. Switches appear for the notification settings the integration can load. Changes made with these switches affect all Protect users.
+
+## Troubleshooting
+
+- **Login fails**. Check that Home Assistant can reach the console at the configured address and that the local username and password work. If Home Assistant prompts you to reauthenticate after a password change, enter the new password in that flow.
+- **No alarms found**. Check that the console has alarm rules and that their names match the configured prefix. Clear the prefix to include all alarms, then run **Refresh alarms**. If rules are in **Global Automations**, check the local user's access to the UniFi OS alarm API.
+- **Global vs. Local Automations**. UniFi Protect 7.4 with UniFi OS 6.1 migrates alarm rules to **Global Automations**. UniFi OS assigns the migrated rules new IDs, so check Home Assistant automations and dashboards for references to the old switches. Per-alarm notification switches derived from Local rules are available only in **Local Automations**, where the integration also appends *(Disabled)* to the rule name when it disables an alarm.
+
 <a name="debugging"></a>
 ## Debugging
-Idealy, use the Diagnostics feature in HomeAssistant to get diagnostics from the integration. Sensitive info **WILL NOT BE REDACTED** so be careful.
 
-This integration logs as shown below. To get verbose logs, change the log level.  Please have logs handy if you're reaching out for help.
+Start with **Download diagnostics** from the integration's menu in Home Assistant. Diagnostics redact the console host and login credentials. They also redact sensitive fields such as URLs, user IDs, and device IDs in Local alarm details, and omit raw Global alarm details. Alarm and notification names and IDs can still appear, so review the file before sharing it.
 
-```
+To capture debug logs, add these logger levels to `configuration.yaml`, restart Home Assistant, and reproduce the issue.
+
+```yaml
 logger:
-    logs:
-        custom_components.uiprotectalarms: debug
+  logs:
+    uiprotectalarms: debug
+    pyuiprotectalarms: debug
+    custom_components.uiprotectalarms: debug
 ```
 
 <a name="todo"></a>
 ## Future Ideas
-* Actually keep entities in sync
 * Figure out how to have the integration image work. I don't want to put it in the same domain as the real UniFi Protect integration.
