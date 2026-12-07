@@ -246,8 +246,71 @@ class TestAlarmDiscovery(IntegrationTestBase):
                 asyncio.run(refresh_service(MagicMock()))
 
         alarms_updated.assert_not_called()
-        assert "Periodic UniFi Protect alarm sync failed" in self.caplog.text
+        assert "UniFi Protect alarm sync failed" in self.caplog.text
         assert self.manager.automations == known
+
+    @pytest.mark.parametrize("manual_failure", [False, True], ids=["periodic", "manual"])
+    def test_console_outage_updates_all_switches(self, manual_failure):
+        """Existing switches publish unavailable and recover after a successful sync."""
+        offline = False
+
+        def mock_api(api):
+            if offline:
+                return None, 0
+            if api == UIProtectApi.GET_AUTOMATIONS:
+                return [{"id": "alarm", "name": "Driveway", "enable": True}], 200
+            if api == UIProtectApi.GET_USERS:
+                return [{"id": "user"}], 200
+            if api == UIProtectApi.GET_NOTIFICATIONS:
+                return [{"id": "notification", "name": "Driveway", "channels": ["push"]}], 200
+            return None, 404
+
+        self.mock_api.side_effect = mock_api
+        hass = MagicMock(data={})
+        config_entry = _config_entry()
+        config_entry.options = {CONF_NOTIFICATION_SWITCHES: True}
+        refresh, sync = self._setup_integration(config_entry, hass)
+        add_entities = MagicMock()
+        with patch.object(switch_platform, "async_dispatcher_connect"):
+            asyncio.run(switch_platform.async_setup_entry(hass, config_entry, add_entities))
+
+        entities = add_entities.call_args.args[0]
+        assert {entity.unique_id for entity in entities} == {
+            "alarm-Enabled", "notification-push", "notification-email",
+        }
+        for entity in entities:
+            entity.hass = hass
+            entity.async_write_ha_state = MagicMock()
+            asyncio.run(entity.async_added_to_hass())
+            assert entity.available
+
+        self.caplog.set_level(logging.INFO, logger="uiprotectalarms")
+        with (
+            patch.object(integration, "_async_alarms_updated") as alarms_updated,
+            patch.object(integration, "_async_remove_stale_notification_entities"),
+        ):
+            offline = True
+            if manual_failure:
+                with pytest.raises(HomeAssistantError, match="UniFi Protect refresh failed"):
+                    asyncio.run(refresh(MagicMock()))
+            else:
+                asyncio.run(sync(None))
+            asyncio.run(sync(None))
+            alarms_updated.assert_not_called()
+
+            for entity in entities:
+                assert not entity.available
+                entity.async_write_ha_state.assert_called_once_with()
+
+            offline = False
+            asyncio.run(refresh(MagicMock()) if not manual_failure else sync(None))
+            alarms_updated.assert_called_once()
+
+        for entity in entities:
+            assert entity.available
+            assert entity.async_write_ha_state.call_count == 2
+        assert self.caplog.text.count("UniFi Protect alarm sync failed") == 1
+        assert self.caplog.text.count("UniFi Protect alarm sync recovered") == 1
 
     @pytest.mark.parametrize("periodic", [True, False])
     def test_sync_refreshes_notification_entities(self, periodic):

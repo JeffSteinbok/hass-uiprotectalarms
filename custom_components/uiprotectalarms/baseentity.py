@@ -1,9 +1,7 @@
 """BaseDevice utilities for Protect Component."""
 
-import asyncio
 import logging
 
-from .pyuiprotectalarms import PyUIProtectAlarms
 from .pyuiprotectalarms.pyuiprotectbaseobject import PyUIProtectBaseObject
 
 from .haimports import * # pylint: disable=W0401,W0614
@@ -38,10 +36,9 @@ class UIProtectAlarmsBaseEntityHA(Entity):
 
     @property
     def available(self) -> bool:
-        """Return True if device is available."""
-        # return self.device.connection_status == "online"
-        return True
-    
+        """Return whether the latest console sync succeeded."""
+        return self.pyuiprotect_base_obj._uiProtectAlarms.last_sync_succeeded
+
     async def async_added_to_hass(self):
         """Register callbacks."""
 
@@ -72,3 +69,6 @@ class UIProtectAlarmsBaseEntityHA(Entity):
                 _LOGGER.warning("Cannot schedule state update: hass or loop not available")
 
         self.pyuiprotect_base_obj.add_attr_callback(update_state)
+        self.async_on_remove(
+            self.pyuiprotect_base_obj._uiProtectAlarms.add_sync_listener(self.async_write_ha_state)
+        )

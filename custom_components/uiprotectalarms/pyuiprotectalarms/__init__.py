@@ -1,4 +1,5 @@
 """UniFi Protect Server Wrapper."""
+from collections.abc import Callable
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -84,7 +85,29 @@ class PyUIProtectAlarms:
         self._notification_source = None
         self._users : list[dict] = []
 
+        self._last_sync_succeeded = True
+        self._sync_listeners: set[Callable[[], None]] = set()
+
         self._update_url()
+
+    @property
+    def last_sync_succeeded(self) -> bool:
+        """Return whether the latest sync succeeded."""
+        return self._last_sync_succeeded
+
+    def set_sync_result(self, succeeded: bool) -> bool:
+        """Record the HA sync result and notify listeners if it changed."""
+        if self._last_sync_succeeded == succeeded:
+            return False
+        self._last_sync_succeeded = succeeded
+        for listener in tuple(self._sync_listeners):
+            listener()
+        return True
+
+    def add_sync_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Subscribe to sync result changes and return an unsubscribe callback."""
+        self._sync_listeners.add(listener)
+        return lambda: self._sync_listeners.discard(listener)
 
     @property
     def automation_rule_prefix(self):
