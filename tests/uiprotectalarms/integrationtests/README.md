@@ -1,10 +1,11 @@
 # UIProtectAlarms Integration Tests
 
-This directory contains Home Assistant integration tests that verify the complete integration behavior including entity creation, state management, and service calls.
+These tests cover the Home Assistant integration and its interaction with Protect. The tests in `test_home_assistant.py` use the real Home Assistant Core test instance and mock the Protect API.
 
 ## Test Files
 
-- `integrationtestbase.py` - Base class for integration tests with mocking setup
+- `test_home_assistant.py` - Config and options flows, entity registry, switch services, and config entry lifecycle
+- `integrationtestbase.py` - Base class for tests that mock the Protect API
 - `test_switch_entities.py` - Tests for switch entity creation and attributes
 - `test_alarm_discovery.py` - Tests for alarm and notification refresh
 - `test_diagnostics.py` - Tests for diagnostics and redaction
@@ -38,11 +39,9 @@ pytest tests/uiprotectalarms/integrationtests/ -v --log-cli-level=DEBUG
 
 ## Requirements
 
-Use the dependencies in the [test setup instructions](../../README.md#test-requirements). These tests mock Protect API requests and Home Assistant state.
+Use the dependencies in the [test setup instructions](../../README.md#test-requirements).
 
 ## Adding New Tests
 
 When adding integration tests:
-1. Reuse `IntegrationTestBase` when you need its mocked API setup.
-2. Use `asyncio.run()` to exercise async code from a synchronous pytest test.
-3. Mock the Home Assistant instance and config entry as needed. See `test_login.py` for examples.
+Use the real Home Assistant fixture in `test_home_assistant.py` for tests that exercise Home Assistant entry points. Use `IntegrationTestBase` for focused tests of Protect responses and entity behavior.

@@ -25,9 +25,9 @@ class TestHelpers:
         ):
             Helpers.call_json_api("https://console.example", "/proxy/protect/api/automations", "get")
 
-    def test_redactor(self):
+    def test_redactor(self, monkeypatch):
         """Test redactor function."""
-        Helpers.shouldredact = True
+        monkeypatch.setattr(Helpers, "shouldredact", True)
         test_string = '{"username": "user1", "password": "mypassword", "token": "abcd1234", "data": "value"}'
         redacted_string = Helpers.redactor(test_string)
         assert 'mypassword' not in redacted_string

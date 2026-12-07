@@ -1,48 +1,11 @@
-"""Helper file for calling JSON APIs from the tests."""
+"""Load sample Protect API responses."""
+
 import json
+from pathlib import Path
 
-from .defaults import Defaults
+API_RESPONSES = Path(__file__).resolve().parent / "api_responses"
 
-# DEFAULT_BODY = Standard body for new device calls
-# DEFAULT_HEADER = standard header for most calls
-# DEFAULT_HEADER_BYPASS = standard header for most calls api V2
-# ENERGY_HISTORY = standard outlet energy history response
-#-------------------------------------------------------
-# login_call_body(email, pass) = body of login call
-# LOGIN_RET_BODY = return of login call
-#-------------------------------------------------------
-# get_devices_body() = body of call to get device list
-# LIST_CONF_AIR = device list entry for air purifier
 
-DEFAULT_HEADER = {
-    'accept-language': 'en',
-    'accountId': Defaults.account_id,
-}
-
-DEFAULT_HEADER_BYPASS = {
-    'Content-Type': 'application/json; charset=UTF-8',
-}
-
-DEFAULT_BODY = {
-    'acceptLanguage': 'en',
-    'accountID': Defaults.account_id,
-    'token': Defaults.token,
-    'traceId': Defaults.trace_id,
-}
-
-LOGIN_RET_BODY = (
-    {
-        'traceId': Defaults.trace_id,
-        'msg': '',
-        'data': {
-            'region': 'NA',
-            'access_token': Defaults.token,
-        },
-        'code': 0,
-    },
-    200,
-)
-
-def get_response_from_file(filename: str) -> json:
-    with open("tests/pyuiprotectalarms/api_responses/" + filename, 'r') as file:
-        return json.load(file)
+def get_response_from_file(filename: str):
+    """Read a response fixture independently of the working directory."""
+    return json.loads((API_RESPONSES / filename).read_text(encoding="utf-8"))

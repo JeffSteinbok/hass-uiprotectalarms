@@ -5,18 +5,12 @@ from typing import Optional
 from unittest.mock import patch
 import pytest
 from  .imports import * # pylint: disable=W0401,W0614
-from . import defaults
 from . import call_json
 
 logger = logging.getLogger(__name__)
 
-API_REPONSE_BASE_PATH = 'tests/pyuiprotectalarms/api_responses/'
-
 PATCH_BASE_PATH = 'custom_components.uiprotectalarms.pyuiprotectalarms'
-PATCH_SEND_COMMAND = f'{PATCH_BASE_PATH}.PyUIProtectAlarms.send_command'
 PATCH_CALL_UIPROTECT_API = f'{PATCH_BASE_PATH}.PyUIProtectAlarms.call_uiprotect_api'
-
-Defaults = defaults.Defaults
 
 class TestBase:
     """Base class for all tests.
@@ -43,8 +37,6 @@ class TestBase:
         self.caplog = caplog
         self.mock_api = self.mock_api_call.start()
         self.mock_api.side_effect = self.call_uiprotect_api
-        self.mock_api.create_autospect()
-        self.mock_api.return_value.ok = True
 
 
         self.uiProtectApiClient = PyUIProtectAlarms(
