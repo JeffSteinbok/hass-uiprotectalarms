@@ -1,15 +1,32 @@
 """Credentials must never reach the log, even with debug logging on (#23)."""
 import json
 import logging
+from pathlib import Path
 import time
 from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
+import yaml
 
 from .imports import Helpers, PyUIProtectAlarms, UIProtectApi
 
 REQUESTS_PATH = "custom_components.uiprotectalarms.pyuiprotectalarms.helpers.requests"
+
+
+def test_readme_enables_debug_for_integration_loggers():
+    """The documented YAML enables debug for the manifest's named loggers."""
+    root = Path(__file__).resolve().parents[2]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    manifest_path = root / "custom_components/uiprotectalarms/manifest.json"
+    loggers = json.loads(manifest_path.read_text(encoding="utf-8"))["loggers"]
+
+    _, _, example = readme.partition("```yaml\nlogger:\n")
+    assert example, "README is missing the debug logging example"
+    config = yaml.safe_load("logger:\n" + example.partition("```")[0])
+    for logger in loggers:
+        assert config["logger"]["logs"].get(logger) == "debug"
+
 
 # Obviously fake values, so any of them showing up in the log is a leak.
 FAKE_COOKIE = "fake-session-cookie-0000"
