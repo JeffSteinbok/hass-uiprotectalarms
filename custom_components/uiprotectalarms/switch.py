@@ -120,6 +120,7 @@ async def async_setup_entry(
     )
 
 class UIProtectAlarmsSwitchHA(UIProtectAlarmsBaseEntityHA, SwitchEntity):
+    _attr_has_entity_name = True
 
     def __init__(
         self, 
@@ -136,7 +137,7 @@ class UIProtectAlarmsSwitchHA(UIProtectAlarmsBaseEntityHA, SwitchEntity):
         if (description.alarm_name_fn is not None):
             automation_name = description.alarm_name_fn(automation_name)
 
-        self._attr_name = automation_name + " " + description.key
+        self._attr_translation_placeholders = {"name": automation_name}
         self._attr_unique_id = f"{pyuiprotectalarms_automation.id}-{description.key}"
         self._attr_should_poll = False
 

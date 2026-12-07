@@ -10,18 +10,23 @@
       "reconfigure": {
         "title": "UniFi Protect neu konfigurieren",
         "data": {
-          "host": "Host",
+          "host": "Hostname oder IP-Adresse",
           "username": "Benutzername",
           "password": "Passwort"
+        },
+        "data_description": {
+          "host": "Gib die Adresse deiner UniFi Protect-Konsole ein. HTTPS verwendet standardmäßig Port 443."
         }
       },
       "user": {
-        "title": "Host-IP, Benutzername und Passwort für UniFi Protect",
+        "title": "Mit UniFi Protect verbinden",
         "data": {
-          "host": "Host-IP (IPv4)",
-          "port": "Port (Standard 443)",
+          "host": "Hostname oder IP-Adresse",
           "username": "Benutzername",
           "password": "Passwort"
+        },
+        "data_description": {
+          "host": "Gib die Adresse deiner UniFi Protect-Konsole ein. HTTPS verwendet standardmäßig Port 443."
         }
       }
     },
@@ -38,12 +43,35 @@
   "options": {
     "step": {
       "init": {
-        "title": "Optionen für UniFi Protect Alarme",
+        "title": "Optionen für UniFi Protect-Alarme",
         "data": {
-          "rule_prefix": "Nur Alarme importieren, deren Name so beginnt:",
-          "notification_switches": "Push-/E-Mail-Schalter anlegen (Änderungen daran gelten für alle Protect-Benutzer)"
+          "rule_prefix": "Namenspräfix für Alarme",
+          "notification_switches": "Schalter für Push- und E-Mail-Benachrichtigungen anlegen"
+        },
+        "data_description": {
+          "rule_prefix": "Importiert nur Alarme, deren Namen mit diesem Präfix beginnen. Leer lassen, um alle Alarme zu importieren.",
+          "notification_switches": "Änderungen über diese Schalter betreffen alle Protect-Benutzer."
         }
       }
+    }
+  },
+  "entity": {
+    "switch": {
+      "alarm_enabled": {
+        "name": "{name} aktiviert"
+      },
+      "notification_push": {
+        "name": "{name} Push"
+      },
+      "notification_email": {
+        "name": "{name} E-Mail"
+      }
+    }
+  },
+  "services": {
+    "refresh_alarms": {
+      "name": "Alarme aktualisieren",
+      "description": "Aktualisiert die Liste und den Status der UniFi Protect-Alarme."
     }
   }
 }
