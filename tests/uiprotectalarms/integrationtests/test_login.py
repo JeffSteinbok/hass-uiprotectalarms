@@ -210,13 +210,9 @@ def test_sync_and_refresh_handle_unreachable_console_on_renewal(hass, caplog):
     assert login.call_count == 2
 
 
-@pytest.mark.parametrize(
-    "optional_responses",
-    [[(None, 401)], [([{"id": "user"}], 200), (None, 403)]],
-    ids=["users", "notifications"],
-)
-def test_setup_retries_failed_login_renewal_during_notification_load(hass, optional_responses):
-    """A login failure while loading users or notifications triggers a setup retry."""
+@pytest.mark.parametrize("status", [401, 403])
+def test_setup_retries_failed_login_renewal_during_alarm_load(hass, status):
+    """A login failure while loading alarms triggers a setup retry."""
     entry = MagicMock(spec=ConfigEntry)
     entry.data = LOGIN_DATA
     entry.options = {CONF_NOTIFICATION_SWITCHES: True}
@@ -224,7 +220,7 @@ def test_setup_retries_failed_login_renewal_during_notification_load(hass, optio
     with (
         patch("requests.post", side_effect=[login_response(200), Timeout("offline")]) as login,
         patch.object(PyUIProtectAlarms, "is_authenticated", return_value=True),
-        patch.object(Helpers, "call_json_api", side_effect=[([], 200), ([], 200), *optional_responses]),
+        patch.object(Helpers, "call_json_api", return_value=(None, status)),
     ):
         with pytest.raises(ConfigEntryNotReady, match="UniFi Protect not reachable"):
             asyncio.run(integration.async_setup_entry(hass, entry))

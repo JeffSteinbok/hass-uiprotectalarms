@@ -331,8 +331,6 @@ class TestAlarmDiscovery(IntegrationTestBase):
         def mock_api(api):
             if api == UIProtectApi.GET_AUTOMATIONS:
                 return alarms, 200
-            if api == UIProtectApi.GET_USERS:
-                return [{"id": "user"}], 200
             return None, 404
 
         self.mock_api.side_effect = mock_api
@@ -340,6 +338,9 @@ class TestAlarmDiscovery(IntegrationTestBase):
         config_entry = _config_entry()
         config_entry.options = {CONF_NOTIFICATION_SWITCHES: True}
         refresh, sync = self._setup_integration(config_entry, hass)
+        assert self.mock_api.call_args_list == [
+            call(UIProtectApi.GET_GLOBAL_AUTOMATIONS), call(UIProtectApi.GET_AUTOMATIONS),
+        ]
         add_entities = MagicMock()
         with patch.object(switch_platform, "async_dispatcher_connect") as connect:
             asyncio.run(switch_platform.async_setup_entry(hass, config_entry, add_entities))
@@ -378,102 +379,78 @@ class TestAlarmDiscovery(IntegrationTestBase):
         assert {removal.args[0] for removal in registry.async_remove.call_args_list} == {
             "switch.deleted-Enabled", "switch.deleted-push", "switch.deleted-email",
         }
-        if periodic:
-            assert self.mock_api.call_args_list == [
-                call(UIProtectApi.GET_GLOBAL_AUTOMATIONS), call(UIProtectApi.GET_AUTOMATIONS),
-            ]
+        assert self.mock_api.call_args_list == [
+            call(UIProtectApi.GET_GLOBAL_AUTOMATIONS), call(UIProtectApi.GET_AUTOMATIONS),
+        ]
 
         add_entities.reset_mock()
         on_alarms_updated()
         add_entities.assert_not_called()
 
-    @pytest.mark.parametrize(
-        ("global_mode", "setup_succeeds"),
-        [(True, False), (True, True), (False, True)],
-    )
-    def test_dedicated_notification_failure_preserves_registry(self, global_mode, setup_succeeds):
-        """Keep dedicated switch IDs on failure and retry the endpoint on the next sync."""
+    @pytest.mark.parametrize("periodic", [True, False])
+    def test_sync_removes_last_notification_switches(self, periodic):
+        """An alarm can remain after its last notification action is deleted."""
         alarm = {
             "id": "alarm",
             "name": "Driveway",
-            "title": "Driveway",
             "enable": True,
             "actions": [{
                 "type": "SEND_NOTIFICATION",
                 "metadata": {"receivers": [{"channels": ["push"]}]},
             }],
         }
-        dedicated_response = (
-            ([{"id": "notification", "name": "Driveway", "channels": ["push"]}], 200)
-            if setup_succeeds else (None, 500)
-        )
 
         def mock_api(api):
             if api == UIProtectApi.GET_GLOBAL_AUTOMATIONS:
-                return ([alarm], 200) if global_mode else (None, 404)
-            if api == UIProtectApi.GET_AUTOMATIONS:
-                return [alarm], 200
-            if api == UIProtectApi.GET_USERS:
-                return [{"id": "user"}], 200
-            assert api == UIProtectApi.GET_NOTIFICATIONS
-            return dedicated_response
+                return None, 404
+            assert api == UIProtectApi.GET_AUTOMATIONS
+            return [alarm], 200
 
         self.mock_api.side_effect = mock_api
         config_entry = _config_entry()
         config_entry.options = {CONF_NOTIFICATION_SWITCHES: True}
         registry = MagicMock()
         registry_entries = [
-            SimpleNamespace(domain="switch", unique_id=f"notification-{channel}",
-                            entity_id=f"switch.driveway_{channel}")
-            for channel in ("push", "email")
+            SimpleNamespace(domain="switch", unique_id=f"alarm-{suffix}",
+                            entity_id=f"switch.driveway_{suffix}")
+            for suffix in ("Enabled", "push", "email")
         ]
         refresh, sync = self._setup_integration(
             config_entry, registry=registry, registry_entries=registry_entries
         )
         registry.async_remove.assert_not_called()
-        before = self.manager.notifications.copy()
-        assert set(before) == ({"notification"} if setup_succeeds else set())
+        assert set(self.manager.notifications) == {"alarm"}
 
-        dedicated_response = None, 500
-        self.mock_api.reset_mock()
+        alarm = {**alarm, "actions": []}
         with (
             patch.object(integration.er, "async_get", return_value=registry),
             patch.object(integration.er, "async_entries_for_config_entry", return_value=registry_entries),
             patch.object(integration, "async_dispatcher_send"),
         ):
-            asyncio.run(sync(None))
-            asyncio.run(refresh(MagicMock()))
-            registry.async_remove.assert_not_called()
-            assert self.manager.notifications == before
+            asyncio.run(sync(None) if periodic else refresh(MagicMock()))
 
-            dedicated_response = [{"id": "notification", "name": "Driveway", "channels": ["email"]}], 200
-            asyncio.run(sync(None))
-
-        registry.async_remove.assert_not_called()
-        assert self.mock_api.call_args_list.count(call(UIProtectApi.GET_NOTIFICATIONS)) == 3
-        assert set(self.manager.notifications) == {"notification"}
-        current = self.manager.notifications["notification"]
-        if setup_succeeds:
-            assert current is before["notification"]
-        assert current.email_enabled and not current.push_enabled
+        assert not self.manager.notifications
+        assert set(self.manager.automations) == {"alarm"}
+        assert registry.async_remove.call_args_list == [
+            call("switch.driveway_push"), call("switch.driveway_email"),
+        ]
 
     @pytest.mark.parametrize("invalid_entry", [{}, {"id": "existing"}], ids=["missing-id", "duplicate-id"])
-    def test_invalid_notification_identity_preserves_snapshot(self, invalid_entry):
+    def test_invalid_notification_identity_preserves_snapshot(self, invalid_entry, monkeypatch):
         """An ambiguous ID must not update live objects or remove other switches."""
         existing = {"id": "existing", "channels": ["push"]}
         retained = {"id": "retained", "channels": ["email"]}
         notifications = [existing, retained]
 
-        def mock_api(api):
-            if api == UIProtectApi.GET_NOTIFICATIONS:
-                return notifications, 200
-            if api == UIProtectApi.GET_USERS:
-                return [{"id": "user"}], 200
-            if api == UIProtectApi.GET_AUTOMATIONS:
-                return [{"id": "alarm", "name": "Driveway", "enable": True}], 200
-            return None, 404
-
-        self.mock_api.side_effect = mock_api
+        self.mock_api.side_effect = lambda api: (
+            ([
+                {"id": "existing", "name": "Driveway", "enable": True},
+                {"id": "retained", "name": "Garage", "enable": True},
+            ], 200) if api == UIProtectApi.GET_AUTOMATIONS else (None, 404)
+        )
+        monkeypatch.setattr(
+            self.manager, "_extract_notifications_from_automations", lambda: notifications
+        )
         config_entry = _config_entry()
         config_entry.options = {CONF_NOTIFICATION_SWITCHES: True}
         _, sync = self._setup_integration(config_entry)

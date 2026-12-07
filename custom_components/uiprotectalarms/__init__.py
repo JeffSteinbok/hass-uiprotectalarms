@@ -53,11 +53,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         await hass.async_add_executor_job(pyuiprotectalarms_manager.authenticate)
         await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
         if notification_switches:
-            # Either request can renew the login and raise UnifiProtectError.
-            load_users = await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
-            load_notifications = await hass.async_add_executor_job(
-                pyuiprotectalarms_manager.load_notifications
-            )
+            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_notifications)
     except NotAuthorized as err:
         raise ConfigEntryAuthFailed(str(err)) from err
     except UnifiProtectError as err:
@@ -67,14 +63,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     _LOGGER.info("%d UIProtect automations found", len(pyuiprotectalarms_manager.automations))
 
     if notification_switches:
-        if load_users:
-            _LOGGER.info("%d UIProtect users found", len(pyuiprotectalarms_manager.users))
-
-        if load_notifications:
-            _LOGGER.info("%d UIProtect notifications found", len(pyuiprotectalarms_manager.notifications))
-            _async_remove_stale_notification_entities(hass, config_entry, pyuiprotectalarms_manager)
-        else:
-            _LOGGER.warning("Unable to load notifications, continuing without notification controls")
+        _LOGGER.info("%d UIProtect notifications found", len(pyuiprotectalarms_manager.notifications))
+        _async_remove_stale_notification_entities(hass, config_entry, pyuiprotectalarms_manager)
     else:
         _LOGGER.info("Push/email notification switches disabled in options")
         _async_remove_notification_entities(hass, config_entry)
@@ -96,16 +86,14 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     sync_lock = asyncio.Lock()
 
-    async def _async_sync_alarms(*, periodic: bool) -> None:
+    async def _async_sync_alarms() -> None:
         async with sync_lock:
             try:
                 await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
                 try:
                     if notification_switches:
-                        if not periodic:
-                            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
                         notifications_loaded = await hass.async_add_executor_job(
-                            pyuiprotectalarms_manager.load_notifications, periodic
+                            pyuiprotectalarms_manager.load_notifications
                         )
                         if notifications_loaded:
                             _async_remove_stale_notification_entities(
@@ -121,10 +109,10 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                 _LOGGER.info("UniFi Protect alarm sync recovered")
 
     async def async_refresh_automations(service: ServiceCall) -> None:
-        """Refresh the automations, notifications, and users."""
-        _LOGGER.debug("Refreshing automations, notifications, and users")
+        """Refresh the automations and notifications."""
+        _LOGGER.debug("Refreshing automations and notifications")
         try:
-            await _async_sync_alarms(periodic=False)
+            await _async_sync_alarms()
         except UnifiProtectError as err:
             raise HomeAssistantError(f"UniFi Protect refresh failed: {err}") from err
 
@@ -140,7 +128,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         if auth_failed:
             return
         try:
-            await _async_sync_alarms(periodic=True)
+            await _async_sync_alarms()
         except NotAuthorized:
             auth_failed = True
             config_entry.async_start_reauth(hass)
