@@ -4,8 +4,9 @@ This directory contains unit tests for the PyUIProtectAlarms library - the core 
 
 ## Test Files
 
-- `test_all_devices.py` - Tests for general API functionality including authentication and device loading
+- `test_general_api.py` - Tests for authentication and alarm API behavior
 - `test_helpers.py` - Tests for helper utility functions (redaction, token decoding, etc.)
+- `test_log_redaction.py` - Tests for debug logging configuration and credential redaction
 - `testbase.py` - Base test class with fixtures and mocking setup
 - `defaults.py` - Default values and constants used in tests
 - `call_json.py` - Helper functions for API call mocking
