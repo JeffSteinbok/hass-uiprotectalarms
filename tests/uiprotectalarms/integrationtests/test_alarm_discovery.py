@@ -101,7 +101,7 @@ class TestAlarmDiscovery(IntegrationTestBase):
         async_add_entities.assert_called_once()
         new_entities = async_add_entities.call_args.args[0]
         assert [e.unique_id for e in new_entities] == [f"{NEW_ALARM_ID}-Enabled"]
-        assert new_entities[0].translation_placeholders == {"name": NEW_ALARM_NAME}
+        assert new_entities[0].name == f"{NEW_ALARM_NAME} Enabled"
         assert new_entities[0].is_on is False
 
         # Existing entities still point at the same, updated alarm objects

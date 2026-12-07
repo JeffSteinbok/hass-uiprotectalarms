@@ -72,7 +72,6 @@ def get_notification_entries(pyuiprotectalarms_notifications : dict[PyUIProtectN
 
 
 class UIProtectAlarmsNotificationSwitchHA(UIProtectAlarmsBaseEntityHA, SwitchEntity):
-    _attr_has_entity_name = True
 
     def __init__(
         self, 
@@ -87,7 +86,7 @@ class UIProtectAlarmsNotificationSwitchHA(UIProtectAlarmsBaseEntityHA, SwitchEnt
         self.entity_description = description
 
         notification_name = pyuiprotectalarms_notification.name
-        self._attr_translation_placeholders = {"name": notification_name}
+        self._attr_name = f"{notification_name} {description.key}"
         self._attr_unique_id = f"{pyuiprotectalarms_notification.id}-{description.channel_type}"
         self._attr_should_poll = False
         if description.icon:
@@ -131,8 +130,5 @@ class UIProtectAlarmsNotificationSwitchHA(UIProtectAlarmsBaseEntityHA, SwitchEnt
                 enabled,
             )
         except UnifiProtectError as err:
-            raise HomeAssistantError(
-                f"UniFi Protect: could not switch {self.pyuiprotectalarms_notification.name} "
-                f"{self.entity_description.key}: {err}"
-            ) from err
+            raise HomeAssistantError(f"UniFi Protect: could not switch {self.name}: {err}") from err
         self.async_write_ha_state()

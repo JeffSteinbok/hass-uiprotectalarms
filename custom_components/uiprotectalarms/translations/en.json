@@ -55,19 +55,6 @@
       }
     }
   },
-  "entity": {
-    "switch": {
-      "alarm_enabled": {
-        "name": "{name} Enabled"
-      },
-      "notification_push": {
-        "name": "{name} Push"
-      },
-      "notification_email": {
-        "name": "{name} Email"
-      }
-    }
-  },
   "services": {
     "refresh_alarms": {
       "name": "Refresh alarms",

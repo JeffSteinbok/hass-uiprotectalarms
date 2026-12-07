@@ -45,33 +45,18 @@ def test_config_and_options_translations(translations):
     assert all(description.strip() for description in options["data_description"].values())
 
 
-@pytest.mark.parametrize(
-    ("language", "alarm_suffix", "email_suffix"),
-    [("en", "Enabled", "Email"), ("de", "aktiviert", "E-Mail")],
-)
-def test_switch_names_use_translations(language, alarm_suffix, email_suffix):
-    """Home Assistant formats translated switch names using the names from Protect."""
-    translations = json.loads(
-        (INTEGRATION / "translations" / f"{language}.json").read_text(encoding="utf-8")
-    )
-    platform_data = SimpleNamespace(
-        platform_name=DOMAIN,
-        domain="switch",
-        component_translations={},
-        platform_translations={
-            f"component.{DOMAIN}.entity.switch.{key}.name": strings["name"]
-            for key, strings in translations["entity"]["switch"].items()
-        },
-    )
+def test_switch_names_keep_existing_format():
+    """Keep the names and naming mode used by existing switch registry entries."""
     alarm = SimpleNamespace(id="alarm", name="Front door (Disabled)")
     notification = SimpleNamespace(id="notification", name="Motion")
     switches = get_entries({alarm.id: alarm}) + get_notification_entries(
         {notification.id: notification}
     )
-    for switch in switches:
-        switch.platform_data = platform_data
+
     assert {switch.unique_id: switch.name for switch in switches} == {
-        "alarm-Enabled": f"Front door {alarm_suffix}",
+        "alarm-Enabled": "Front door Enabled",
         "notification-push": "Motion Push",
-        "notification-email": f"Motion {email_suffix}",
+        "notification-email": "Motion Email",
     }
+    # Home Assistant prefixes the device name when this flag is enabled.
+    assert all(not switch.has_entity_name for switch in switches)
