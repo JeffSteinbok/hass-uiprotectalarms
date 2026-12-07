@@ -40,7 +40,7 @@ jobs:
         pylint --recursive=yes --reports=yes --disable=W,C,R --enable=unused-import,unused-variable .
     - name: Run tests with pytest
       run: |
-        pytest
+        pytest --cov=custom_components.uiprotectalarms --cov-report=term-missing --cov-fail-under=90
 
   required:
     # Keep the check name required by the main branch ruleset.
