@@ -329,15 +329,15 @@ class PyUIProtectAlarms:
         """Load notification settings, reusing alarm data when available."""
         with self._automations_lock:
             if reuse_source and self._notification_source == "automations":
-                self._update_notifications(self._extract_notifications_from_automations())
-                return True
+                return self._update_notifications(self._extract_notifications_from_automations())
 
             if not self._users:
                 self.load_users()
 
             response, status = self.call_uiprotect_api(UIProtectApi.GET_NOTIFICATIONS)
             if status == 200 and isinstance(response, list) and response:
-                self._update_notifications(response)
+                if not self._update_notifications(response):
+                    return False
                 self._notification_source = "dedicated"
                 return True
 
@@ -347,10 +347,9 @@ class PyUIProtectAlarms:
 
             _LOGGER.info("Notifications endpoint unavailable (status %s), using alarms", status)
             notifications = self._extract_notifications_from_automations()
-            if not notifications:
+            if not notifications or not self._update_notifications(notifications):
                 return False
 
-            self._update_notifications(notifications)
             self._notification_source = "automations"
             return True
 
@@ -383,18 +382,30 @@ class PyUIProtectAlarms:
             })
         return notifications
 
-    def _update_notifications(self, details: list[dict]) -> None:
-        """Update existing notification objects and publish the complete list."""
-        notifications = {}
+    def _update_notifications(self, details: list[dict]) -> bool:
+        """Reconcile by the same ID used by notification objects and switches."""
+        # Validate the whole snapshot before mutating objects held by live switches.
+        details_by_id = {}
         for data in details:
-            notification_id = data.get("id")
+            notification_id = data.get("id") if isinstance(data, dict) else None
+            if not isinstance(notification_id, str) or not notification_id.strip():
+                _LOGGER.warning("Ignoring notification snapshot with a missing or invalid ID")
+                return False
+            if notification_id in details_by_id:
+                _LOGGER.warning("Ignoring notification snapshot with duplicate IDs")
+                return False
+            details_by_id[notification_id] = data
+
+        notifications = {}
+        for notification_id, data in details_by_id.items():
             notification = self._notifications.get(notification_id)
             if notification is None:
                 notification = PyUIProtectNotification(data, self)
             else:
                 notification.handle_server_update_base(data)
-            notifications[notification.id] = notification
+            notifications[notification_id] = notification
         self._notifications = notifications
+        return True
 
     def _update_last_token_cookie(self, response: requests.Response) -> None:
         """Update the last token cookie."""
