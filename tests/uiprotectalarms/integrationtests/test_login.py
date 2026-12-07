@@ -1,5 +1,6 @@
 """Test login handling through the Home Assistant entry points."""
 import asyncio
+from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -11,7 +12,7 @@ from requests.exceptions import ConnectionError, Timeout
 
 import custom_components.uiprotectalarms as integration
 from custom_components.uiprotectalarms.config_flow import UiprotectalarmsFlowHandler
-from custom_components.uiprotectalarms.const import CONF_NOTIFICATION_SWITCHES
+from custom_components.uiprotectalarms.const import CONF_NOTIFICATION_SWITCHES, DOMAIN
 from custom_components.uiprotectalarms.pyuiprotectalarms import Helpers, PyUIProtectAlarms
 
 LOGIN_DATA = {"host": "192.0.2.1", "username": "test-user", "password": "test-password"}
@@ -96,10 +97,21 @@ def test_setup_requires_reauthentication_for_rejected_login(hass, status):
 @pytest.mark.parametrize("source", ["reauth", "reconfigure"])
 def test_update_credentials(hass, source):
     """Both flows validate credentials and update and reload the original entry."""
-    entry = MagicMock(spec=ConfigEntry)
-    entry.data = LOGIN_DATA | {"legacy": "preserved"}
-    entry.entry_id = "test-entry"
-    entry.title = "Protect"
+    entry = ConfigEntry(
+        data=LOGIN_DATA | {"legacy": "preserved"},
+        discovery_keys=MappingProxyType({}),
+        domain=DOMAIN,
+        entry_id="test-entry",
+        minor_version=1,
+        options={},
+        pref_disable_new_entities=False,
+        pref_disable_polling=False,
+        source="user",
+        subentries_data=None,
+        title="Protect",
+        unique_id=None,
+        version=1,
+    )
     hass.config_entries.async_get_known_entry.return_value = entry
     flow = UiprotectalarmsFlowHandler()
     flow.hass = hass
