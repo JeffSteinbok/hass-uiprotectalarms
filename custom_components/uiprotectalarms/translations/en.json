@@ -1,49 +1,64 @@
 {
-    "config": {
-      "step": {
-        "reauth_confirm": {
-          "title": "Reauthenticate UniFi Protect",
-          "data": {
-            "password": "Password"
-          }
-        },
-        "reconfigure": {
-          "title": "Reconfigure UniFi Protect",
-          "data": {
-            "host": "Host",
-            "username": "Username",
-            "password": "Password"
-          }
-        },
-        "user": {
-          "title": "Enter Unifi Protect Host IP, Username and Password",
-          "data": {
-            "host": "Host IP (IPV4)",
-            "port": "port (default 443)",
-            "username": "Username",
-            "password": "Password"
-          }
+  "config": {
+    "step": {
+      "reauth_confirm": {
+        "title": "Reauthenticate UniFi Protect",
+        "data": {
+          "password": "Password"
         }
       },
-      "error": {
-        "invalid_auth": "Authentication failed.",
-        "cannot_connect": "Failed to connect to the UniFi Protect console."
+      "reconfigure": {
+        "title": "Reconfigure UniFi Protect",
+        "data": {
+          "host": "Host name or IP address",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "Enter the address of your UniFi Protect console. HTTPS uses port 443 by default."
+        }
       },
-      "abort": {
-        "single_instance_allowed": "Only one instance is allowed.",
-        "reauth_successful": "Reauthentication was successful.",
-        "reconfigure_successful": "Reconfiguration was successful."
+      "user": {
+        "title": "Connect to UniFi Protect",
+        "data": {
+          "host": "Host name or IP address",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "Enter the address of your UniFi Protect console. HTTPS uses port 443 by default."
+        }
       }
     },
-    "options": {
-      "step": {
-        "init": {
-          "title": "Unifi Protect Alarms Options",
-          "data": {
-            "rule_prefix": "Only show alarms with this name prefix:",
-            "notification_switches": "Create push/email notification switches (changing them affects all Protect users)"
-          }
+    "error": {
+      "invalid_auth": "Authentication failed.",
+      "cannot_connect": "Failed to connect to the UniFi Protect console."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one instance is allowed.",
+      "reauth_successful": "Reauthentication was successful.",
+      "reconfigure_successful": "Reconfiguration was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "UniFi Protect Alarm Options",
+        "data": {
+          "rule_prefix": "Alarm name prefix",
+          "notification_switches": "Create push and email notification switches"
+        },
+        "data_description": {
+          "rule_prefix": "Only import alarms whose names start with this prefix. Leave blank to import all alarms.",
+          "notification_switches": "Changes made with these switches affect all Protect users."
         }
       }
     }
+  },
+  "services": {
+    "refresh_alarms": {
+      "name": "Refresh alarms",
+      "description": "Updates the list and state of UniFi Protect alarms."
+    }
   }
+}
