@@ -11,14 +11,13 @@ Unit tests for the core PyUIProtectAlarms Python library that handles UniFi Prot
 - API functionality tests
 - Helper function tests  
 - Mock API responses in `api_responses/` folder
-- All tests inherit from `TestBase` class
 
 ### `uiprotectalarms/`
 Tests for the Home Assistant integration layer.
 - Config flow tests
 - Entity tests
 - Integration tests
-- Platform tests (switches, sensors, etc.)
+- Switch and diagnostics tests
 
 ## Running Tests
 
@@ -41,14 +40,9 @@ pytest --cov=custom_components.uiprotectalarms
 
 ## Test Requirements
 
-Required packages are listed in `requirements.test.txt`:
-- pytest
-- pytest-asyncio
-- pytest-homeassistant-custom-component (for Home Assistant integration tests)
-
-Install with:
+Use Python 3.13 to match CI. Install the runtime and test dependencies from the repository root.
 ```bash
-pip install -r requirements.test.txt
+python -m pip install -r requirements.txt -r requirements.test.txt
 ```
 
 ## Contributing Tests

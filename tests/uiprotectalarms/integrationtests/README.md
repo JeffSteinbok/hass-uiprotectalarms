@@ -6,6 +6,11 @@ This directory contains Home Assistant integration tests that verify the complet
 
 - `integrationtestbase.py` - Base class for integration tests with mocking setup
 - `test_switch_entities.py` - Tests for switch entity creation and attributes
+- `test_alarm_discovery.py` - Tests for alarm and notification refresh
+- `test_diagnostics.py` - Tests for diagnostics and redaction
+- `test_global_automations.py` - Tests for Global rule toggling and Local fallback
+- `test_login.py` - Tests for setup, login failures, and credential changes
+- `test_notification_switch.py` - Tests for push and email switches
 - `imports.py` - Centralized imports
 - `defaults.py` - Default test values
 
@@ -27,27 +32,17 @@ pytest tests/uiprotectalarms/integrationtests/ -v
 # Run specific test file
 pytest tests/uiprotectalarms/integrationtests/test_switch_entities.py -v
 
-# Run with Home Assistant fixtures
+# Show debug logs during the run
 pytest tests/uiprotectalarms/integrationtests/ -v --log-cli-level=DEBUG
 ```
 
 ## Requirements
 
-These tests require:
-- `pytest-homeassistant-custom-component` package
-- Home Assistant test fixtures
-- Mock config entries
-
-Install with:
-```bash
-pip install pytest-homeassistant-custom-component
-```
+Use the dependencies in the [test setup instructions](../../README.md#test-requirements). These tests mock Protect API requests and Home Assistant state.
 
 ## Adding New Tests
 
 When adding integration tests:
-1. Inherit from `IntegrationTestBase`
-2. Use `@pytest.mark.asyncio` for async tests
-3. Use `hass` fixture for Home Assistant instance
-4. Create mock config entries with `MockConfigEntry`
-5. Verify entity creation and behavior
+1. Reuse `IntegrationTestBase` when you need its mocked API setup.
+2. Use `asyncio.run()` to exercise async code from a synchronous pytest test.
+3. Mock the Home Assistant instance and config entry as needed. See `test_login.py` for examples.
