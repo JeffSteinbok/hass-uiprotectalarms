@@ -14,6 +14,7 @@ from .haimports import *  # pylint: disable=W0401,W0614
 from .pyuiprotectalarms import PyUIProtectAlarms
 from .pyuiprotectalarms.pyuiprotectautomation import PyUIProtectAutomation
 from .baseentity import UIProtectAlarmsBaseEntityHA
+from .notification_switch import get_notification_entries
 from .pyuiprotectalarms.exceptions import UnifiProtectError
 from homeassistant.exceptions import HomeAssistantError
 
@@ -79,52 +80,42 @@ async def async_setup_entry(
 
     pyuiprotectalarms_manager: PyUIProtectAlarms = hass.data[DOMAIN][PYUIPROTECTALARMS_MANAGER]
 
-    switch_entities_ha : list[SwitchEntity] = []
-    
-    # Add automation switches
-    switch_entities_to_add = get_entries(pyuiprotectalarms_manager.automations)
-    switch_entities_ha.extend(switch_entities_to_add)
-    
-    # Add notification switches if available
-    if config_entry.options.get(
+    notification_switches = config_entry.options.get(
         CONF_NOTIFICATION_SWITCHES, DEFAULT_NOTIFICATION_SWITCHES
-    ) and pyuiprotectalarms_manager.notifications:
-        from .notification_switch import get_notification_entries, UIProtectAlarmsNotificationSwitchHA
-        notification_switches = get_notification_entries(pyuiprotectalarms_manager.notifications)
-        switch_entities_ha.extend(notification_switches)
-        _LOGGER.info("Added %d notification switches", len(notification_switches))
-
-    async_add_entities(switch_entities_ha)
-
-    # Alarms that already have a switch. Alarms created in Protect later are
-    # picked up when the alarm list is re-read (periodic sync / refresh action).
-    known_automation_ids: set[str] = set(pyuiprotectalarms_manager.automations)
+    )
+    known_automation_ids: set[str] = set()
+    known_notification_ids: set[str] = set()
 
     @callback
-    def _async_add_new_alarm_switches() -> None:
-        """Add switches for alarms that were created since the last load."""
-        # Snapshot (dict.copy() is atomic): a load may run in an executor thread
+    def _async_add_new_switches() -> None:
+        """Add switches for alarms and notifications newly found in Protect."""
+        nonlocal known_automation_ids, known_notification_ids
+        # Snapshot the alarm dict since a load runs in an executor thread.
         automations = pyuiprotectalarms_manager.automations.copy()
-        # Forget deleted alarms, their switches are removed from the registry
-        known_automation_ids.intersection_update(automations)
+        entities = get_entries({
+            alarm_id: alarm for alarm_id, alarm in automations.items()
+            if alarm_id not in known_automation_ids
+        })
+        known_automation_ids = set(automations)
 
-        new_automations = {
-            automation_id: automation
-            for automation_id, automation in automations.items()
-            if automation_id not in known_automation_ids
-        }
-        if not new_automations:
-            return
+        if notification_switches:
+            notifications = pyuiprotectalarms_manager.notifications
+            entities.extend(get_notification_entries({
+                notification_id: notification
+                for notification_id, notification in notifications.items()
+                if notification_id not in known_notification_ids
+            }))
+            known_notification_ids = set(notifications)
 
-        _LOGGER.info("Adding switches for %d new alarm(s)", len(new_automations))
-        known_automation_ids.update(new_automations)
-        async_add_entities(get_entries(new_automations))
+        if entities:
+            async_add_entities(entities)
 
+    _async_add_new_switches()
     config_entry.async_on_unload(
         async_dispatcher_connect(
             hass,
             SIGNAL_ALARMS_UPDATED.format(config_entry.entry_id),
-            _async_add_new_alarm_switches,
+            _async_add_new_switches,
         )
     )
 

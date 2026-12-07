@@ -81,6 +81,7 @@ class PyUIProtectAlarms:
         self._automation_rule_prefix = None
         self._automations : dict[str, PyUIProtectAutomation] = {}
         self._notifications : dict[str, PyUIProtectNotification] = {}
+        self._notifications_from_automations = False
         self._users : list[dict] = []
 
         self._update_url()
@@ -324,115 +325,71 @@ class PyUIProtectAlarms:
         _LOGGER.info("Loaded %d users from UniFi Protect", len(self._users))
         return True
 
-    def load_notifications(self) -> bool:
-        """Load notifications from the Unifi Protect API.
-        
-        Note: This loads notification settings for the authenticated user.
-        When updating, we will update for all users.
-        
-        First tries the dedicated notifications endpoint, if that fails,
-        extracts notifications from automations.
-        """
-        _LOGGER.debug("PyUIProtectAlarms: load_notifications")
+    def load_notifications(self, reuse_source: bool = False) -> bool:
+        """Load notification settings, reusing alarm data when available."""
+        with self._automations_lock:
+            if not reuse_source or not self._notifications_from_automations:
+                if not self._users:
+                    self.load_users()
 
-        # First, try to load users if not already loaded
-        if not self._users:
-            self.load_users()
+                response, status = self.call_uiprotect_api(UIProtectApi.GET_NOTIFICATIONS)
+                if status == 200 and isinstance(response, list) and response:
+                    self._update_notifications(response)
+                    self._notifications_from_automations = False
+                    return True
 
-        # Try dedicated notifications endpoint first
-        response, status_code = self.call_uiprotect_api(UIProtectApi.GET_NOTIFICATIONS)
-        _LOGGER.debug("Notifications endpoint response: status_code=%s, response_type=%s", status_code, type(response))
-        
-        if status_code == 200 and isinstance(response, list) and len(response) > 0:
-            _LOGGER.info("Loaded %d notifications from dedicated endpoint", len(response))
-            for notification_details in response:
-                notification_id = notification_details.get("id")
-                if notification_id is None:
-                    notification_id = notification_details.get("type") or notification_details.get("name", "unknown")
-                
-                notification_obj = self._notifications.get(notification_id) or None
-                if notification_obj is None:
-                    notification_obj = PyUIProtectNotification(notification_details, self)
-                    self._notifications[notification_obj.id] = notification_obj
-                else:
-                    notification_obj.handle_server_update_base(notification_details)
+                _LOGGER.info("Notifications endpoint unavailable (status %s), using alarms", status)
+
+            notifications = self._extract_notifications_from_automations()
+            if not notifications and not self._notifications_from_automations and self._notifications:
+                # Keep dedicated settings when the request fails and there is no Local fallback.
+                return False
+
+            self._update_notifications(notifications)
+            self._notifications_from_automations = True
             return True
-        
-        # If dedicated endpoint doesn't work, extract from automations
-        _LOGGER.info("Notifications endpoint not available (status_code=%s), extracting from automations", status_code)
-        return self._extract_notifications_from_automations()
-    
-    def _extract_notifications_from_automations(self) -> bool:
-        """Extract notification settings from automations."""
-        _LOGGER.debug("Extracting notifications from automations")
-        
-        if not self._automations:
-            _LOGGER.warning("No automations available to extract notifications from")
-            return False
-        
-        # Group automations by notification type
-        notification_types = {}
-        
-        for automation in list(self._automations.values()):
-            if automation.is_global:
+
+    def _extract_notifications_from_automations(self) -> list[dict]:
+        """Build notification data for each Local alarm with a notification action."""
+        notifications = []
+        for automation in self._automations.values():
+            if automation.is_global or not automation.raw_details:
                 continue
-            if not hasattr(automation, 'raw_details') or not automation.raw_details:
-                _LOGGER.debug("Automation %s has no raw_details, skipping", automation.name)
+
+            actions = [
+                action for action in automation.raw_details.get("actions", [])
+                if action.get("type") == "SEND_NOTIFICATION"
+            ]
+            if not actions:
                 continue
-                
-            automation_name = automation.name
-            _LOGGER.debug("Processing automation: %s", automation_name)
-            
-            # Extract notification actions from automation
-            actions = automation.raw_details.get("actions", [])
-            _LOGGER.debug("Automation %s has %d actions", automation_name, len(actions))
-            
+
+            channels = set()
             for action in actions:
-                if action.get("type") == "SEND_NOTIFICATION":
-                    _LOGGER.debug("Found SEND_NOTIFICATION action in automation %s", automation_name)
-                    metadata = action.get("metadata", {})
-                    receivers = metadata.get("receivers", [])
-                    
-                    # Collect all channels from all receivers
-                    all_channels = set()
-                    for receiver in receivers:
-                        receiver_channels = receiver.get("channels", [])
-                        all_channels.update(receiver_channels)
-                    
-                    channels = list(all_channels) if all_channels else []
-                    _LOGGER.debug("Automation %s has channels: %s", automation_name, channels)
-                    
-                    # Use automation name as notification type
-                    notification_type = automation_name
-                    
-                    if notification_type not in notification_types:
-                        notification_types[notification_type] = {
-                            "id": automation.id,
-                            "name": notification_type,
-                            "type": notification_type,
-                            "channels": channels.copy() if channels else [],
-                            "automation_id": automation.id
-                        }
-                    else:
-                        # Merge channels if notification type already exists
-                        existing_channels = set(notification_types[notification_type]["channels"])
-                        existing_channels.update(channels)
-                        notification_types[notification_type]["channels"] = list(existing_channels)
-        
-        # Create notification objects
-        for notification_type, notification_data in notification_types.items():
-            _LOGGER.debug("Creating notification object for: %s with channels: %s", 
-                         notification_type, notification_data["channels"])
-            notification_obj = self._notifications.get(notification_type) or None
-            if notification_obj is None:
-                notification_obj = PyUIProtectNotification(notification_data, self)
-                self._notifications[notification_obj.id] = notification_obj
+                for receiver in action.get("metadata", {}).get("receivers", []):
+                    receiver_channels = receiver.get("channels", [])
+                    if isinstance(receiver_channels, list):
+                        channels.update(channel for channel in receiver_channels if isinstance(channel, str))
+            notifications.append({
+                "id": automation.id,
+                "name": automation.name,
+                "type": automation.name,
+                "channels": sorted(channels),
+                "automation_id": automation.id,
+            })
+        return notifications
+
+    def _update_notifications(self, details: list[dict]) -> None:
+        """Update existing notification objects and publish the complete list."""
+        notifications = {}
+        for data in details:
+            notification_id = data.get("id")
+            notification = self._notifications.get(notification_id)
+            if notification is None:
+                notification = PyUIProtectNotification(data, self)
             else:
-                notification_obj.handle_server_update_base(notification_data)
-        
-        _LOGGER.info("Extracted %d notification types from automations: %s", 
-                    len(notification_types), list(notification_types.keys()))
-        return len(notification_types) > 0
+                notification.handle_server_update_base(data)
+            notifications[notification.id] = notification
+        self._notifications = notifications
 
     def _update_last_token_cookie(self, response: requests.Response) -> None:
         """Update the last token cookie."""

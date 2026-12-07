@@ -1,5 +1,6 @@
 """UIprotectalarms HomeAssistant Integration."""
 
+import asyncio
 import logging
 import time
 from datetime import timedelta
@@ -71,17 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
         if load_notifications:
             _LOGGER.info("%d UIProtect notifications found", len(pyuiprotectalarms_manager.notifications))
-            # Only clean up when the notification list loaded completely
-            _async_remove_stale_entities(
-                hass,
-                config_entry,
-                ("-push", "-email"),
-                {
-                    f"{notification_id}-{channel}"
-                    for notification_id in pyuiprotectalarms_manager.notifications
-                    for channel in ("push", "email")
-                },
-            )
+            _async_remove_stale_notification_entities(hass, config_entry, pyuiprotectalarms_manager)
         else:
             _LOGGER.warning("Unable to load notifications, continuing without notification controls")
     else:
@@ -103,15 +94,30 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     await hass.config_entries.async_forward_entry_setups(config_entry, platforms)
 
+    sync_lock = asyncio.Lock()
+
+    async def _async_sync_alarms(*, periodic: bool) -> None:
+        async with sync_lock:
+            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
+            try:
+                if notification_switches:
+                    if not periodic:
+                        await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
+                    notifications_loaded = await hass.async_add_executor_job(
+                        pyuiprotectalarms_manager.load_notifications, periodic
+                    )
+                    if notifications_loaded:
+                        _async_remove_stale_notification_entities(
+                            hass, config_entry, pyuiprotectalarms_manager
+                        )
+            finally:
+                _async_alarms_updated(hass, config_entry, pyuiprotectalarms_manager)
+
     async def async_refresh_automations(service: ServiceCall) -> None:
         """Refresh the automations, notifications, and users."""
         _LOGGER.debug("Refreshing automations, notifications, and users")
         try:
-            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
-            _async_alarms_updated(hass, config_entry, pyuiprotectalarms_manager)
-            if notification_switches:
-                await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
-                await hass.async_add_executor_job(pyuiprotectalarms_manager.load_notifications)
+            await _async_sync_alarms(periodic=False)
         except UnifiProtectError as err:
             raise HomeAssistantError(f"UniFi Protect refresh failed: {err}") from err
 
@@ -127,7 +133,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         if auth_failed:
             return
         try:
-            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
+            await _async_sync_alarms(periodic=True)
         except NotAuthorized:
             auth_failed = True
             config_entry.async_start_reauth(hass)
@@ -135,7 +141,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         except UnifiProtectError as err:
             _LOGGER.warning("Periodic UniFi Protect alarm sync failed: %s", err)
             return
-        _async_alarms_updated(hass, config_entry, pyuiprotectalarms_manager)
 
     config_entry.async_on_unload(
         async_track_time_interval(hass, _async_periodic_sync, SYNC_INTERVAL)
@@ -162,6 +167,22 @@ def _async_remove_stale_alarm_entities(
         config_entry,
         ("-Enabled",),
         {f"{automation_id}-Enabled" for automation_id in pyuiprotectalarms_manager.automations.copy()},
+    )
+
+
+def _async_remove_stale_notification_entities(
+    hass: HomeAssistant, config_entry: ConfigEntry, pyuiprotectalarms_manager
+) -> None:
+    """Remove notification switches missing from the loaded notification list."""
+    _async_remove_stale_entities(
+        hass,
+        config_entry,
+        ("-push", "-email"),
+        {
+            f"{notification_id}-{channel}"
+            for notification_id in pyuiprotectalarms_manager.notifications
+            for channel in ("push", "email")
+        },
     )
 
 
