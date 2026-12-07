@@ -393,3 +393,52 @@ class TestAlarmDiscovery(IntegrationTestBase):
         if setup_succeeds:
             assert current is before["notification"]
         assert current.email_enabled and not current.push_enabled
+
+    @pytest.mark.parametrize("invalid_entry", [{}, {"id": "existing"}], ids=["missing-id", "duplicate-id"])
+    def test_invalid_notification_identity_preserves_snapshot(self, invalid_entry):
+        """An ambiguous ID must not update live objects or remove other switches."""
+        existing = {"id": "existing", "channels": ["push"]}
+        retained = {"id": "retained", "channels": ["email"]}
+        notifications = [existing, retained]
+
+        def mock_api(api):
+            if api == UIProtectApi.GET_NOTIFICATIONS:
+                return notifications, 200
+            if api == UIProtectApi.GET_USERS:
+                return [{"id": "user"}], 200
+            if api == UIProtectApi.GET_AUTOMATIONS:
+                return [{"id": "alarm", "name": "Driveway", "enable": True}], 200
+            return None, 404
+
+        self.mock_api.side_effect = mock_api
+        config_entry = _config_entry()
+        config_entry.options = {CONF_NOTIFICATION_SWITCHES: True}
+        _, sync = self._setup_integration(config_entry)
+        before = self.manager.notifications.copy()
+        on_change = MagicMock()
+        before["existing"].add_attr_callback(on_change)
+        updated = {**existing, "channels": ["email"]}
+        notifications[:] = [updated, invalid_entry]
+        registry = MagicMock()
+        registry_entry = SimpleNamespace(
+            domain="switch", unique_id="retained-email", entity_id="switch.retained_email"
+        )
+
+        with (
+            patch.object(integration.er, "async_get", return_value=registry),
+            patch.object(integration.er, "async_entries_for_config_entry", return_value=[registry_entry]),
+            patch.object(integration, "async_dispatcher_send"),
+        ):
+            asyncio.run(sync(None))
+            assert self.manager.notifications == before
+            assert before["existing"].push_enabled
+            on_change.assert_not_called()
+            registry.async_remove.assert_not_called()
+
+            notifications[:] = [updated]
+            asyncio.run(sync(None))
+
+        assert self.manager.notifications == {"existing": before["existing"]}
+        assert before["existing"].email_enabled
+        on_change.assert_called_once_with()
+        registry.async_remove.assert_called_once_with("switch.retained_email")
