@@ -192,7 +192,7 @@ def test_sync_and_refresh_handle_unreachable_console_on_renewal(hass, caplog):
     sync = track_interval.call_args.args[1]
     with patch("requests.post", side_effect=ConnectionError("offline")) as login:
         asyncio.run(sync(None))
-        assert "Periodic UniFi Protect alarm sync failed" in caplog.text
+        assert "UniFi Protect alarm sync failed" in caplog.text
         with pytest.raises(HomeAssistantError, match="UniFi Protect refresh failed"):
             asyncio.run(refresh(MagicMock()))
     assert login.call_count == 2

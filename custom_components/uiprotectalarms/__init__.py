@@ -98,20 +98,27 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     async def _async_sync_alarms(*, periodic: bool) -> None:
         async with sync_lock:
-            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
             try:
-                if notification_switches:
-                    if not periodic:
-                        await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
-                    notifications_loaded = await hass.async_add_executor_job(
-                        pyuiprotectalarms_manager.load_notifications, periodic
-                    )
-                    if notifications_loaded:
-                        _async_remove_stale_notification_entities(
-                            hass, config_entry, pyuiprotectalarms_manager
+                await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
+                try:
+                    if notification_switches:
+                        if not periodic:
+                            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_users)
+                        notifications_loaded = await hass.async_add_executor_job(
+                            pyuiprotectalarms_manager.load_notifications, periodic
                         )
-            finally:
-                _async_alarms_updated(hass, config_entry, pyuiprotectalarms_manager)
+                        if notifications_loaded:
+                            _async_remove_stale_notification_entities(
+                                hass, config_entry, pyuiprotectalarms_manager
+                            )
+                finally:
+                    _async_alarms_updated(hass, config_entry, pyuiprotectalarms_manager)
+            except UnifiProtectError as err:
+                if pyuiprotectalarms_manager.set_sync_result(False):
+                    _LOGGER.warning("UniFi Protect alarm sync failed: %s", err)
+                raise
+            if pyuiprotectalarms_manager.set_sync_result(True):
+                _LOGGER.info("UniFi Protect alarm sync recovered")
 
     async def async_refresh_automations(service: ServiceCall) -> None:
         """Refresh the automations, notifications, and users."""
@@ -138,8 +145,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
             auth_failed = True
             config_entry.async_start_reauth(hass)
             return
-        except UnifiProtectError as err:
-            _LOGGER.warning("Periodic UniFi Protect alarm sync failed: %s", err)
+        except UnifiProtectError:
             return
 
     config_entry.async_on_unload(
