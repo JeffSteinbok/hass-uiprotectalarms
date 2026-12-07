@@ -1,6 +1,20 @@
 {
   "config": {
     "step": {
+      "reauth_confirm": {
+        "title": "UniFi Protect erneut authentifizieren",
+        "data": {
+          "password": "Passwort"
+        }
+      },
+      "reconfigure": {
+        "title": "UniFi Protect neu konfigurieren",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      },
       "user": {
         "title": "Host-IP, Benutzername und Passwort für UniFi Protect",
         "data": {
@@ -16,7 +30,9 @@
       "cannot_connect": "Verbindung zur UniFi Protect-Konsole fehlgeschlagen."
     },
     "abort": {
-      "single_instance_allowed": "Es ist nur eine Instanz erlaubt."
+      "single_instance_allowed": "Es ist nur eine Instanz erlaubt.",
+      "reauth_successful": "Erneute Authentifizierung erfolgreich.",
+      "reconfigure_successful": "Neukonfiguration erfolgreich."
     }
   },
   "options": {

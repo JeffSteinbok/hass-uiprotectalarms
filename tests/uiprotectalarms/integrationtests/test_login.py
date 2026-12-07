@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
 from requests import Response
 from requests.exceptions import ConnectionError, Timeout
 
@@ -77,6 +77,98 @@ def test_setup_retries_unreachable_console(hass):
             asyncio.run(integration.async_setup_entry(hass, entry))
 
     hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_setup_requires_reauthentication_for_rejected_login(hass, status):
+    """Home Assistant starts reauthentication when setup cannot log in."""
+    entry = MagicMock(spec=ConfigEntry)
+    entry.data = LOGIN_DATA
+    entry.options = {}
+
+    with patch("requests.post", return_value=login_response(status)):
+        with pytest.raises(ConfigEntryAuthFailed, match="rejected"):
+            asyncio.run(integration.async_setup_entry(hass, entry))
+
+    hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+
+@pytest.mark.parametrize("source", ["reauth", "reconfigure"])
+def test_update_credentials(hass, source):
+    """Both flows validate credentials and update and reload the original entry."""
+    entry = MagicMock(spec=ConfigEntry)
+    entry.data = LOGIN_DATA | {"legacy": "preserved"}
+    entry.entry_id = "test-entry"
+    entry.title = "Protect"
+    hass.config_entries.async_get_known_entry.return_value = entry
+    flow = UiprotectalarmsFlowHandler()
+    flow.hass = hass
+    flow.context = {"source": source, "entry_id": entry.entry_id}
+
+    user_input = {"password": "new-password"}
+    if source == "reauth":
+        form = asyncio.run(flow.async_step_reauth(entry.data))
+        submit = flow.async_step_reauth_confirm
+    else:
+        form = asyncio.run(flow.async_step_reconfigure())
+        user_input.update(host="192.0.2.2", username="new-user")
+        submit = flow.async_step_reconfigure
+
+    assert form["type"] == FlowResultType.FORM
+    assert set(form["data_schema"].schema) == set(user_input)
+    schema = {str(field): field for field in form["data_schema"].schema}
+    assert not schema["password"].description
+    if source == "reconfigure":
+        assert schema["host"].description["suggested_value"] == LOGIN_DATA["host"]
+        assert schema["username"].description["suggested_value"] == LOGIN_DATA["username"]
+
+    with patch("requests.post", return_value=login_response(403)):
+        result = asyncio.run(submit(user_input))
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    with patch("requests.post", side_effect=Timeout("offline")):
+        result = asyncio.run(submit(user_input))
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+    hass.config_entries.async_update_entry.assert_not_called()
+    hass.config_entries.async_schedule_reload.assert_not_called()
+
+    updated_data = entry.data | user_input
+    with patch("requests.post", return_value=login_response(200)) as login:
+        result = asyncio.run(submit(user_input))
+    assert login.call_args.args[0].startswith(f"https://{updated_data['host']}/")
+    assert login.call_args.kwargs["json"]["username"] == updated_data["username"]
+    assert login.call_args.kwargs["json"]["password"] == updated_data["password"]
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == f"{source}_successful"
+    assert hass.config_entries.async_update_entry.call_args.kwargs["entry"] is entry
+    assert hass.config_entries.async_update_entry.call_args.kwargs["data"] == updated_data
+    hass.config_entries.async_schedule_reload.assert_called_once_with(entry.entry_id)
+
+
+def test_periodic_sync_requests_reauth_and_stops_retrying(hass):
+    """One rejected renewal starts reauth and suppresses subsequent logins."""
+    entry = MagicMock(spec=ConfigEntry)
+    entry.data = LOGIN_DATA
+    entry.options = {CONF_NOTIFICATION_SWITCHES: False}
+    entry.entry_id = "test-entry"
+    with (
+        patch("requests.post", return_value=login_response(200)),
+        patch.object(PyUIProtectAlarms, "is_authenticated", return_value=True),
+        patch.object(Helpers, "call_json_api", return_value=([], 200)),
+        patch.object(integration.er, "async_get"),
+        patch.object(integration.er, "async_entries_for_config_entry", return_value=[]),
+        patch.object(integration, "async_track_time_interval") as track_interval,
+    ):
+        assert asyncio.run(integration.async_setup_entry(hass, entry))
+
+    sync = track_interval.call_args.args[1]
+    with patch("requests.post", return_value=login_response(401)) as login:
+        asyncio.run(sync(None))
+        asyncio.run(sync(None))
+
+    login.assert_called_once()
+    entry.async_start_reauth.assert_called_once_with(hass)
 
 
 def test_sync_and_refresh_handle_unreachable_console_on_renewal(hass, caplog):
