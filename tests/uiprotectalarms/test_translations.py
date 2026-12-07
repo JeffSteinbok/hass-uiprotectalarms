@@ -1,13 +1,18 @@
 """Exercise the strings exposed by Home Assistant for the integration."""
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
 
-from custom_components.uiprotectalarms.config_flow import DATA_SCHEMA
+from custom_components.uiprotectalarms.config_flow import (
+    OptionsFlowHandler,
+    UiprotectalarmsFlowHandler,
+)
 from custom_components.uiprotectalarms.const import DOMAIN, SERVICE_REFRESH_ALARMS
 from custom_components.uiprotectalarms.notification_switch import get_notification_entries
 from custom_components.uiprotectalarms.switch import get_entries
@@ -23,26 +28,52 @@ def translations(request):
     )
 
 
-def test_refresh_action_translation(translations):
-    """The action registered in Home Assistant has display text in each locale."""
+def test_action_translations(translations):
+    """Every service definition has a name and description in each shipped locale."""
     service_definitions = yaml.safe_load((INTEGRATION / "services.yaml").read_text(encoding="utf-8"))
     assert SERVICE_REFRESH_ALARMS in service_definitions
-    action = translations["services"][SERVICE_REFRESH_ALARMS]
-    assert action["name"].strip()
-    assert action["description"].strip()
+    actions = translations["services"]
+    assert actions.keys() == service_definitions.keys()
+    for service in service_definitions:
+        assert actions[service]["name"].strip(), service
+        assert actions[service]["description"].strip(), service
 
 
-def test_config_and_options_translations(translations):
-    """Setup and reconfiguration labels match their shared schema."""
-    schema_fields = {field.schema for field in DATA_SCHEMA.schema}
-    for step in ("user", "reconfigure"):
-        form = translations["config"]["step"][step]
-        assert set(form["data"]) == schema_fields
-        assert form["data_description"]["host"].strip()
+@pytest.mark.parametrize(
+    ("category", "step"),
+    [("config", "user"), ("config", "reconfigure"), ("config", "reauth_confirm"), ("options", "init")],
+)
+def test_form_translations(translations, category, step):
+    """Match labels and help text to the fields returned by each flow."""
+    entry = SimpleNamespace(
+        data={"host": "protect.example", "username": "test-user"},
+        options={},
+        title="Protect",
+    )
+    flow = OptionsFlowHandler() if category == "options" else UiprotectalarmsFlowHandler()
+    flow.handler = "test-entry" if category == "options" else DOMAIN
+    source = "reauth" if step == "reauth_confirm" else step
+    flow.context = {"source": source, "entry_id": "test-entry"}
+    flow.hass = MagicMock()
+    flow.hass.config_entries.async_entries.return_value = []
+    flow.hass.config_entries.async_get_known_entry.return_value = entry
+    result = asyncio.run(getattr(flow, f"async_step_{step}")())
+    schema_fields = {field.schema for field in result["data_schema"].schema}
+    form = translations[category]["step"][result["step_id"]]
+    assert set(form["data"]) == schema_fields
+    assert all(label.strip() for label in form["data"].values())
+    descriptions = form.get("data_description", {})
+    assert descriptions.keys() <= schema_fields
+    if "host" in schema_fields:
+        assert descriptions["host"].strip()
+    if category == "options":
+        assert descriptions.keys() == schema_fields
+        assert all(description.strip() for description in descriptions.values())
+
+
+def test_cannot_connect_translation(translations):
+    """Keep the connection failure message available in each locale."""
     assert translations["config"]["error"]["cannot_connect"].strip()
-    options = translations["options"]["step"]["init"]
-    assert set(options["data_description"]) == set(options["data"])
-    assert all(description.strip() for description in options["data_description"].values())
 
 
 def test_switch_names_keep_existing_format():
