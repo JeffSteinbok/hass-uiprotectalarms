@@ -64,10 +64,13 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     if notification_switches:
         _LOGGER.info("%d UIProtect notifications found", len(pyuiprotectalarms_manager.notifications))
-        _async_remove_stale_notification_entities(hass, config_entry, pyuiprotectalarms_manager)
+        if pyuiprotectalarms_manager.uses_global_automations:
+            _LOGGER.info("Notification switches are unavailable on Global Automations consoles")
     else:
         _LOGGER.info("Push/email notification switches disabled in options")
-        _async_remove_notification_entities(hass, config_entry)
+    _async_prune_notification_entities(
+        hass, config_entry, pyuiprotectalarms_manager, enabled=notification_switches
+    )
 
     # load_automations() raises on any error, so the alarm list is complete here:
     # remove switches of alarms that were deleted in UniFi Protect
@@ -96,8 +99,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                             pyuiprotectalarms_manager.load_notifications
                         )
                         if notifications_loaded:
-                            _async_remove_stale_notification_entities(
-                                hass, config_entry, pyuiprotectalarms_manager
+                            _async_prune_notification_entities(
+                                hass, config_entry, pyuiprotectalarms_manager, enabled=True
                             )
                 finally:
                     _async_alarms_updated(hass, config_entry, pyuiprotectalarms_manager)
@@ -164,20 +167,25 @@ def _async_remove_stale_alarm_entities(
     )
 
 
-def _async_remove_stale_notification_entities(
-    hass: HomeAssistant, config_entry: ConfigEntry, pyuiprotectalarms_manager
+def _async_prune_notification_entities(
+    hass: HomeAssistant, config_entry: ConfigEntry, manager, *, enabled: bool
 ) -> None:
-    """Remove notification switches missing from the loaded notification list."""
-    _async_remove_stale_entities(
-        hass,
-        config_entry,
-        ("-push", "-email"),
-        {
-            f"{notification_id}-{channel}"
-            for notification_id in pyuiprotectalarms_manager.notifications
-            for channel in ("push", "email")
-        },
-    )
+    """Prune notification switches that belong to loaded Local alarms."""
+    local_ids = {alarm.id for alarm in manager.automations.values() if not alarm.is_global}
+    if not local_ids:
+        return
+
+    registry = er.async_get(hass)
+    for entry in er.async_entries_for_config_entry(registry, config_entry.entry_id):
+        alarm_id, _, channel = entry.unique_id.rpartition("-")
+        if (
+            entry.domain == "switch"
+            and channel in ("push", "email")
+            and alarm_id in local_ids
+            and (not enabled or alarm_id not in manager.notifications)
+        ):
+            _LOGGER.info("Removing notification switch %s", entry.entity_id)
+            registry.async_remove(entry.entity_id)
 
 
 def _async_alarms_updated(
@@ -215,18 +223,6 @@ def _async_remove_stale_entities(
             _LOGGER.info("Removing %s, it no longer exists in UniFi Protect", entry.entity_id)
             registry.async_remove(entry.entity_id)
 
-
-def _async_remove_notification_entities(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-    """Remove push/email switches left over from when they were enabled.
-
-    Notification switches use the unique_id "<id>-push" / "<id>-email",
-    alarm switches use "<id>-Enabled", so only notification switches match.
-    """
-    registry = er.async_get(hass)
-    for entry in er.async_entries_for_config_entry(registry, config_entry.entry_id):
-        if entry.domain == "switch" and entry.unique_id.endswith(("-push", "-email")):
-            _LOGGER.info("Removing notification switch %s", entry.entity_id)
-            registry.async_remove(entry.entity_id)
 
 async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
     """Unload a config entry."""

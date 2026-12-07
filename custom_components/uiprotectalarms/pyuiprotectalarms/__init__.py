@@ -54,6 +54,7 @@ class PyUIProtectAlarms:
         self._password = password
         
         self._automation_rule_prefix = None
+        self.uses_global_automations = False
         self._automations : dict[str, PyUIProtectAutomation] = {}
         self._notifications : dict[str, PyUIProtectNotification] = {}
 
@@ -239,6 +240,7 @@ class PyUIProtectAlarms:
             )
             return
 
+        self.uses_global_automations = global_automation
         seen_ids : set[str] = set()
         for automation_details in response:
             automation_id : str = automation_details.get("id")

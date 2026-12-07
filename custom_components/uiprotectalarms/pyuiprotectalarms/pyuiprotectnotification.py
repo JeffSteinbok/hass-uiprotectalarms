@@ -20,11 +20,7 @@ if TYPE_CHECKING:
 
 
 class PyUIProtectNotification(PyUIProtectBaseObject):
-    """Class to represent a Unifi Protect Notification setting.
-    
-    Note: When updating notifications, the changes are applied to all users
-    in the UniFi Protect system, not just the authenticated user.
-    """
+    """Represent the notification channels configured for a Local alarm."""
 
     def __init__(self, details: dict, PyUIProtectAlarms: "PyUIProtectAlarms"):
         super().__init__(details, PyUIProtectAlarms)
@@ -71,7 +67,7 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
         self._update_notification_channel("email", value)
 
     def _update_notification_channel(self, channel: str, enabled: bool):
-        """Update a specific notification channel (push or email) for all users."""
+        """Update a notification channel for the alarm's configured receivers."""
         automation = self._uiProtectAlarms.automations.get(self._automation_id)
         if automation is None:
             raise NvrError(f"Alarm {self._automation_id} is unavailable for notification update")

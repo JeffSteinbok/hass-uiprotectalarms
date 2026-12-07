@@ -377,7 +377,7 @@ class TestAlarmDiscovery(IntegrationTestBase):
             "new-Enabled", "new-push", "new-email",
         }
         assert {removal.args[0] for removal in registry.async_remove.call_args_list} == {
-            "switch.deleted-Enabled", "switch.deleted-push", "switch.deleted-email",
+            "switch.deleted-Enabled",
         }
         assert self.mock_api.call_args_list == [
             call(UIProtectApi.GET_GLOBAL_AUTOMATIONS), call(UIProtectApi.GET_AUTOMATIONS),
@@ -386,6 +386,33 @@ class TestAlarmDiscovery(IntegrationTestBase):
         add_entities.reset_mock()
         on_alarms_updated()
         add_entities.assert_not_called()
+
+    def test_global_setup_preserves_notification_registry_entries(self, caplog):
+        """Dormant notification switches retain their registry customizations."""
+        def mock_api(api):
+            assert api == UIProtectApi.GET_GLOBAL_AUTOMATIONS
+            return [{"id": "global-alarm", "title": "Driveway", "is_paused": False}], 200
+
+        self.mock_api.side_effect = mock_api
+        config_entry = _config_entry()
+        config_entry.options = {CONF_NOTIFICATION_SWITCHES: True}
+        registry = MagicMock()
+        registry_entries = [
+            SimpleNamespace(domain="switch", unique_id="global-alarm-push",
+                            entity_id="switch.driveway_push"),
+            SimpleNamespace(domain="switch", unique_id="legacy-alarm-email",
+                            entity_id="switch.driveway_email"),
+        ]
+
+        with caplog.at_level("INFO", logger=integration.LOGGER):
+            self._setup_integration(
+                config_entry, registry=registry, registry_entries=registry_entries
+            )
+
+        assert self.manager.automations["global-alarm"].is_global
+        assert not self.manager.notifications
+        registry.async_remove.assert_not_called()
+        assert "Notification switches are unavailable on Global Automations consoles" in caplog.text
 
     @pytest.mark.parametrize("periodic", [True, False])
     def test_sync_removes_last_notification_switches(self, periodic):
@@ -414,6 +441,9 @@ class TestAlarmDiscovery(IntegrationTestBase):
             SimpleNamespace(domain="switch", unique_id=f"alarm-{suffix}",
                             entity_id=f"switch.driveway_{suffix}")
             for suffix in ("Enabled", "push", "email")
+        ] + [
+            SimpleNamespace(domain="switch", unique_id="dedicated-notification-id-push",
+                            entity_id="switch.custom_push"),
         ]
         refresh, sync = self._setup_integration(
             config_entry, registry=registry, registry_entries=registry_entries
