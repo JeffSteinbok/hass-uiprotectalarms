@@ -81,7 +81,7 @@ class PyUIProtectAlarms:
         self._automation_rule_prefix = None
         self._automations : dict[str, PyUIProtectAutomation] = {}
         self._notifications : dict[str, PyUIProtectNotification] = {}
-        self._notifications_from_automations = False
+        self._notification_source = None
         self._users : list[dict] = []
 
         self._update_url()
@@ -328,25 +328,30 @@ class PyUIProtectAlarms:
     def load_notifications(self, reuse_source: bool = False) -> bool:
         """Load notification settings, reusing alarm data when available."""
         with self._automations_lock:
-            if not reuse_source or not self._notifications_from_automations:
-                if not self._users:
-                    self.load_users()
+            if reuse_source and self._notification_source == "automations":
+                self._update_notifications(self._extract_notifications_from_automations())
+                return True
 
-                response, status = self.call_uiprotect_api(UIProtectApi.GET_NOTIFICATIONS)
-                if status == 200 and isinstance(response, list) and response:
-                    self._update_notifications(response)
-                    self._notifications_from_automations = False
-                    return True
+            if not self._users:
+                self.load_users()
 
-                _LOGGER.info("Notifications endpoint unavailable (status %s), using alarms", status)
+            response, status = self.call_uiprotect_api(UIProtectApi.GET_NOTIFICATIONS)
+            if status == 200 and isinstance(response, list) and response:
+                self._update_notifications(response)
+                self._notification_source = "dedicated"
+                return True
 
+            # A failed request cannot establish that the dedicated IDs are gone.
+            if self._notification_source == "dedicated":
+                return False
+
+            _LOGGER.info("Notifications endpoint unavailable (status %s), using alarms", status)
             notifications = self._extract_notifications_from_automations()
-            if not notifications and not self._notifications_from_automations and self._notifications:
-                # Keep dedicated settings when the request fails and there is no Local fallback.
+            if not notifications:
                 return False
 
             self._update_notifications(notifications)
-            self._notifications_from_automations = True
+            self._notification_source = "automations"
             return True
 
     def _extract_notifications_from_automations(self) -> list[dict]:

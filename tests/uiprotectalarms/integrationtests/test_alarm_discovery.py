@@ -195,7 +195,7 @@ class TestAlarmDiscovery(IntegrationTestBase):
 
         registry.async_remove.assert_not_called()
 
-    def _setup_integration(self, config_entry=None, hass=None):
+    def _setup_integration(self, config_entry=None, hass=None, *, registry=None, registry_entries=()):
         """Run the integration's async_setup_entry against self.manager.
 
         Returns the refresh service handler and the periodic sync callback.
@@ -214,8 +214,8 @@ class TestAlarmDiscovery(IntegrationTestBase):
         with patch(f"{integration.__name__}.pyuiprotectalarms.PyUIProtectAlarms",
                    return_value=self.manager), \
              patch.object(self.manager, "authenticate", return_value=True), \
-             patch(f"{integration.__name__}.er.async_get"), \
-             patch(f"{integration.__name__}.er.async_entries_for_config_entry", return_value=[]), \
+             patch(f"{integration.__name__}.er.async_get", return_value=registry), \
+             patch(f"{integration.__name__}.er.async_entries_for_config_entry", return_value=registry_entries), \
              patch(f"{integration.__name__}.async_track_time_interval") as track:
             assert asyncio.run(integration.async_setup_entry(hass, config_entry)) is True
 
@@ -323,3 +323,73 @@ class TestAlarmDiscovery(IntegrationTestBase):
         add_entities.reset_mock()
         on_alarms_updated()
         add_entities.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("global_mode", "setup_succeeds"),
+        [(True, False), (True, True), (False, True)],
+    )
+    def test_dedicated_notification_failure_preserves_registry(self, global_mode, setup_succeeds):
+        """Keep dedicated switch IDs on failure and retry the endpoint on the next sync."""
+        alarm = {
+            "id": "alarm",
+            "name": "Driveway",
+            "title": "Driveway",
+            "enable": True,
+            "actions": [{
+                "type": "SEND_NOTIFICATION",
+                "metadata": {"receivers": [{"channels": ["push"]}]},
+            }],
+        }
+        dedicated_response = (
+            ([{"id": "notification", "name": "Driveway", "channels": ["push"]}], 200)
+            if setup_succeeds else (None, 500)
+        )
+
+        def mock_api(api):
+            if api == UIProtectApi.GET_GLOBAL_AUTOMATIONS:
+                return ([alarm], 200) if global_mode else (None, 404)
+            if api == UIProtectApi.GET_AUTOMATIONS:
+                return [alarm], 200
+            if api == UIProtectApi.GET_USERS:
+                return [{"id": "user"}], 200
+            assert api == UIProtectApi.GET_NOTIFICATIONS
+            return dedicated_response
+
+        self.mock_api.side_effect = mock_api
+        config_entry = _config_entry()
+        config_entry.options = {CONF_NOTIFICATION_SWITCHES: True}
+        registry = MagicMock()
+        registry_entries = [
+            SimpleNamespace(domain="switch", unique_id=f"notification-{channel}",
+                            entity_id=f"switch.driveway_{channel}")
+            for channel in ("push", "email")
+        ]
+        refresh, sync = self._setup_integration(
+            config_entry, registry=registry, registry_entries=registry_entries
+        )
+        registry.async_remove.assert_not_called()
+        before = self.manager.notifications.copy()
+        assert set(before) == ({"notification"} if setup_succeeds else set())
+
+        dedicated_response = None, 500
+        self.mock_api.reset_mock()
+        with (
+            patch.object(integration.er, "async_get", return_value=registry),
+            patch.object(integration.er, "async_entries_for_config_entry", return_value=registry_entries),
+            patch.object(integration, "async_dispatcher_send"),
+        ):
+            asyncio.run(sync(None))
+            asyncio.run(refresh(MagicMock()))
+            registry.async_remove.assert_not_called()
+            assert self.manager.notifications == before
+
+            dedicated_response = [{"id": "notification", "name": "Driveway", "channels": ["email"]}], 200
+            asyncio.run(sync(None))
+
+        registry.async_remove.assert_not_called()
+        assert self.mock_api.call_args_list.count(call(UIProtectApi.GET_NOTIFICATIONS)) == 3
+        assert set(self.manager.notifications) == {"notification"}
+        current = self.manager.notifications["notification"]
+        if setup_succeeds:
+            assert current is before["notification"]
+        assert current.email_enabled and not current.push_enabled
