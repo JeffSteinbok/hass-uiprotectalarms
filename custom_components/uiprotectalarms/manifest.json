@@ -1,6 +1,6 @@
 {
   "domain": "uiprotectalarms",
-  "name": "Unifi Protect Alarm Integration",
+  "name": "UniFi Protect Alarm Integration",
   "codeowners": ["@jeffsteinbok"],
   "config_flow": true,
   "dependencies": [],
