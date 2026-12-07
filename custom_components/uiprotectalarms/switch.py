@@ -10,7 +10,15 @@ from typing import Any, Callable
 from dataclasses import dataclass
 import logging
 
-from .haimports import *  # pylint: disable=W0401,W0614
+from .haimports import (
+    AddEntitiesCallback,
+    ConfigEntry,
+    HomeAssistant,
+    SwitchEntity,
+    SwitchEntityDescription,
+    async_dispatcher_connect,
+    callback,
+)
 from .pyuiprotectalarms import PyUIProtectAlarms
 from .pyuiprotectalarms.pyuiprotectautomation import PyUIProtectAutomation
 from .baseentity import UIProtectAlarmsBaseEntityHA

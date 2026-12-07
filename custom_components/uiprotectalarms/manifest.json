@@ -9,5 +9,6 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/jeffsteinbok/hass-uiprotectalarms/issues",  
   "loggers": ["uiprotectalarms", "pyuiprotectalarms"],
+  "requirements": ["PyJWT>=2.8", "requests>=2.31", "urllib3>=1.26", "voluptuous>=0.13", "yarl>=1.9"],
   "version": "0.1.0"
 }

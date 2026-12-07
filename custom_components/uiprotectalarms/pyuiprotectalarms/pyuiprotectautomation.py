@@ -1,4 +1,4 @@
-"""Uiprotectalarms API for controling fans."""
+"""UniFi Protect alarm automation API."""
 
 import logging
 from threading import Lock

@@ -1,19 +1,13 @@
 """UniFi Protect Server Wrapper."""
 from collections.abc import Callable
 from http import HTTPStatus
-from http.cookies import SimpleCookie
-from pathlib import Path
 from typing import Optional, Any, cast
-from urllib.parse import SplitResult
 
 import threading
-import hashlib
 import logging
-import re
 import time
 import requests
 
-import aiohttp
 from yarl import URL
 from .constants import (
     LOGGER_NAME,
@@ -24,39 +18,20 @@ from .constants import (
 )
 
 from .helpers import Helpers
-from .exceptions import (NvrError, NotAuthorized, BadRequest)
+from .exceptions import NvrError, NotAuthorized
 from .pyuiprotectautomation import PyUIProtectAutomation
 from .pyuiprotectnotification import PyUIProtectNotification
 
 TOKEN_COOKIE_MAX_EXP_SECONDS = 60
 
-# retry timeout for thumbnails/heatmaps
-RETRY_TIMEOUT = 10
-PROTECT_APT_URLS = [
-    "https://apt.artifacts.ui.com/dists/stretch/release/binary-arm64/Packages",
-    "https://apt.artifacts.ui.com/dists/bullseye/release/binary-arm64/Packages",
-]
-
 _LOGGER = logging.getLogger(LOGGER_NAME)
-_COOKIE_RE = re.compile(r"^set-cookie: ", re.IGNORECASE)
 
-def get_user_hash(host: str, username: str) -> str:
-    session = hashlib.sha256()
-    session.update(host.encode("utf8"))
-    session.update(username.encode("utf8"))
-    return session.hexdigest()
-
-def get_response_reason(response: aiohttp.ClientResponse) -> str:
-    """Get the reason from the response."""
-    return response.reason or "Unknown"
 
 class PyUIProtectAlarms:
     """Class to communicate with the Unifi Protect server."""
     _host: str
-    _port: int
     _username: str
     _password: str
-    _verify_ssl: bool
 
     _is_authenticated: bool = False
     _last_token_cookie: str = None
@@ -74,7 +49,6 @@ class PyUIProtectAlarms:
         # The periodic sync and the refresh action can load in parallel
         self._automations_lock = threading.Lock()
         self._host = host
-        self._port = 443
 
         self._username = username
         self._password = password
@@ -88,7 +62,7 @@ class PyUIProtectAlarms:
         self._last_sync_succeeded = True
         self._sync_listeners: set[Callable[[], None]] = set()
 
-        self._update_url()
+        self.base_url = str(URL(f"https://{self._host}"))
 
     @property
     def last_sync_succeeded(self) -> bool:
@@ -134,51 +108,6 @@ class PyUIProtectAlarms:
         """Return the users."""
         return self._users
 
-    def _update_cookiename(self, cookie: SimpleCookie) -> None:
-        if "UOS_TOKEN" in cookie:
-            self._cookiename = "UOS_TOKEN"
-
-    def _update_url(self) -> None:
-        """Updates the url after changing _host or _port."""
-        if self._port != 443:
-            self._url = URL(f"https://{self._host}:{self._port}")
-        else:
-            self._url = URL(f"https://{self._host}")
-
-        self.base_url = str(self._url)
-
-    def _raise_for_status(
-        self, response: aiohttp.ClientResponse, raise_exception: bool = True
-    ) -> None:
-        """Raise an exception based on the response status."""
-        url = response.url
-        reason = get_response_reason(response)
-        msg = "Request failed: %s - Status: %s - Reason: %s"
-        status = response.status
-
-        if raise_exception:
-            if status in {
-                HTTPStatus.UNAUTHORIZED.value,
-                HTTPStatus.FORBIDDEN.value,
-            }:
-                raise NotAuthorized(msg % (url, status, reason))
-            elif status == HTTPStatus.TOO_MANY_REQUESTS.value:
-                _LOGGER.debug("Too many requests - Login is rate limited: %s", response)
-                raise NvrError(msg % (url, status, reason))
-            elif (
-                status >= HTTPStatus.BAD_REQUEST.value
-                and status < HTTPStatus.INTERNAL_SERVER_ERROR.value
-            ):
-                raise BadRequest(msg % (url, status, reason))
-            raise NvrError(msg % (url, status, reason))
-
-        _LOGGER.debug(msg, url, status, reason)
-
-    def ensure_authenticated(self) -> None:
-        """Ensure we are authenticated."""
-        if self.is_authenticated() is False:
-            self.authenticate()
-    
     def call_uiprotect_api(self, api: str, path:str = None, json_object: Optional[dict] = None) -> tuple[dict, int]:
         """Call the UIProtect API.
 
