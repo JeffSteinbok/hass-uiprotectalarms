@@ -1,7 +1,6 @@
 """Base class for all tests. Contains a mock for call_uiprotectalarms_api() function and instantiated Uiprotectalarms object."""
 # pylint: disable=W0201
 import logging
-import os
 from typing import Optional
 from unittest.mock import patch
 import pytest

@@ -3,7 +3,7 @@
 import json
 import logging
 import re
-from typing import Optional, Union
+from typing import Optional
 
 import jwt
 import requests
@@ -22,9 +22,6 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Timeout for API calls in seconds
 API_TIMEOUT = 30
-
-# Type alias for numeric values
-NUMERIC = Optional[Union[int, float, str]]
 
 
 class Helpers:

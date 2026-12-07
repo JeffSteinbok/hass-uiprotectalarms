@@ -9,12 +9,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-class UnknownProductError(Exception):
-    """Exception thrown when we don't recognize a product of a device."""
-
-class UnknownModelError(Exception):
-    """Exception thrown when we don't recognize a model of a device."""
-
 class PyUIProtectBaseObject(object):
     """Base class for all Unifi Protect devices."""
     
@@ -26,11 +20,6 @@ class PyUIProtectBaseObject(object):
         """Initialize the Uiprotectalarms device."""
 
         self._uiProtectAlarms = uiProtectAlarms
-        self._is_on = False
-
-        self._feature_key_names: Dict[str, str] = {}
-
-        self.raw_state = None
         self._attr_cbs = []
         self._lock = threading.Lock()
 

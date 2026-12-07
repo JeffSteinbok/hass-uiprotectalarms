@@ -2,7 +2,6 @@
 # pylint: disable=used-before-assignment
 import logging
 from unittest.mock import patch
-import pytest
 from .imports import * # pylint: disable=W0401,W0614
 from .integrationtestbase import IntegrationTestBase, PATCH_CALL_UIPROTECT_API
 from custom_components.uiprotectalarms.switch import get_entries

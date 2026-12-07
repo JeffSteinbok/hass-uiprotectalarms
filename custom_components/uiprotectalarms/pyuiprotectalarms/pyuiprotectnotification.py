@@ -107,7 +107,7 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
             update_payload = self._raw_details.copy()
             
             # Try to update notification for this specific user
-            response, status_code = self._uiProtectAlarms.call_uiprotect_api(
+            _, status_code = self._uiProtectAlarms.call_uiprotect_api(
                 UIProtectApi.UPDATE_NOTIFICATION, 
                 f"{self._id}?userId={user_id}", 
                 update_payload
