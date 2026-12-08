@@ -83,7 +83,6 @@ class TestDiagnostics(IntegrationTestBase):
     def _load_manager(self):
         self.api_response_file_name = "automations_1.json"
         assert self.manager.load_automations()
-        self.manager._users = [{"id": "fake-user-id", "email": "someone@example.invalid"}]
         self.manager._notifications["motion"] = PyUIProtectNotification(
             {"id": "motion", "name": "Motion", "channels": ["push"]}, self.manager
         )
@@ -111,7 +110,6 @@ class TestDiagnostics(IntegrationTestBase):
         assert data["notification_count"] == 1
         assert data["notifications"][0]["push_enabled"] is True
         assert data["notifications"][0]["email_enabled"] is False
-        assert data["user_count"] == 1
         # The whole result must be JSON serializable for the download
         json.dumps(result)
 
@@ -147,7 +145,7 @@ class TestDiagnostics(IntegrationTestBase):
         alarm = MagicMock(id="alarm-1", enabled=True, is_global=False, raw_details={"id": "alarm-1", "userId": "fake-uid"})
         alarm.name = "Front Door"
         manager = MagicMock(
-            automations={"alarm-1": alarm}, notifications={}, users=[], automation_rule_prefix="HA"
+            automations={"alarm-1": alarm}, notifications={}, automation_rule_prefix="HA"
         )
 
         result = self._diagnostics(manager)
@@ -163,7 +161,7 @@ class TestDiagnostics(IntegrationTestBase):
         alarm = MagicMock(id="alarm-webhook", enabled=True, is_global=False, raw_details=WEBHOOK_ALARM)
         alarm.name = "Webhook Alarm"
         manager = MagicMock(
-            automations={"alarm-webhook": alarm}, notifications={}, users=[], automation_rule_prefix=None
+            automations={"alarm-webhook": alarm}, notifications={}, automation_rule_prefix=None
         )
 
         result = self._diagnostics(manager)
@@ -210,7 +208,7 @@ class TestDiagnostics(IntegrationTestBase):
         alarm = MagicMock(id="alarm-notify", enabled=True, is_global=False, raw_details=notification_alarm)
         alarm.name = "Notify Alarm"
         manager = MagicMock(
-            automations={"alarm-notify": alarm}, notifications={}, users=[], automation_rule_prefix=None
+            automations={"alarm-notify": alarm}, notifications={}, automation_rule_prefix=None
         )
 
         result = self._diagnostics(manager)
@@ -244,7 +242,7 @@ class TestDiagnostics(IntegrationTestBase):
         alarm = MagicMock(id="alarm-net", enabled=False, is_global=False, raw_details=raw_details)
         alarm.name = "Network Alarm"
         manager = MagicMock(
-            automations={"alarm-net": alarm}, notifications={}, users=[], automation_rule_prefix=None
+            automations={"alarm-net": alarm}, notifications={}, automation_rule_prefix=None
         )
 
         result = self._diagnostics(manager)

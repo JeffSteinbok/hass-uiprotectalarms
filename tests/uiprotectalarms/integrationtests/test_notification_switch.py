@@ -38,7 +38,7 @@ class TestNotificationSwitch(IntegrationTestBase):
             ],
         }
         self.mock_api.side_effect = [
-            (None, 404), ([details], 200), ([], 200), (None, 404),
+            (None, 404), ([details], 200),
         ]
         self.manager.load_automations()
         self.manager.load_notifications()

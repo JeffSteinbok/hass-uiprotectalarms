@@ -20,11 +20,7 @@ if TYPE_CHECKING:
 
 
 class PyUIProtectNotification(PyUIProtectBaseObject):
-    """Class to represent a Unifi Protect Notification setting.
-    
-    Note: When updating notifications, the changes are applied to all users
-    in the UniFi Protect system, not just the authenticated user.
-    """
+    """Represent the notification channels configured for a Local alarm."""
 
     def __init__(self, details: dict, PyUIProtectAlarms: "PyUIProtectAlarms"):
         super().__init__(details, PyUIProtectAlarms)
@@ -71,69 +67,7 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
         self._update_notification_channel("email", value)
 
     def _update_notification_channel(self, channel: str, enabled: bool):
-        """Update a specific notification channel (push or email) for all users."""
-        if self._raw_details is None or self._id is None:
-            return
-        
-        # If this notification was extracted from an automation, update the automation instead
-        if hasattr(self, '_automation_id') and self._automation_id:
-            _LOGGER.debug("Updating notification channel %s=%s via automation %s", 
-                         channel, enabled, self._automation_id)
-            self._update_notification_via_automation(channel, enabled)
-            return
-        
-        setattr(self, f"_{channel}_enabled", enabled)
-        # Get list of users
-        users = getattr(self._uiProtectAlarms, '_users', [])
-        
-        if not users:
-            _LOGGER.warning("No users found, trying to load users first")
-            self._uiProtectAlarms.load_users()
-            users = getattr(self._uiProtectAlarms, '_users', [])
-        
-        if not users:
-            _LOGGER.error("Cannot update notifications: no users available")
-            # Fallback: update only for current user
-            self._update_notification_single()
-            return
-        
-        # Update notification for each user
-        success_count = 0
-        for user in users:
-            user_id = user.get("id")
-            if not user_id:
-                continue
-            
-            # Prepare update payload with user-specific path
-            update_payload = self._raw_details.copy()
-            
-            # Try to update notification for this specific user
-            _, status_code = self._uiProtectAlarms.call_uiprotect_api(
-                UIProtectApi.UPDATE_NOTIFICATION, 
-                f"{self._id}?userId={user_id}", 
-                update_payload
-            )
-            
-            if status_code == 200:
-                success_count += 1
-                _LOGGER.debug("Updated notification %s for user %s", self._id, user_id)
-            else:
-                _LOGGER.debug("Failed to update notification %s for user %s, status: %s", 
-                             self._id, user_id, status_code)
-        
-        if success_count > 0:
-            _LOGGER.info("Updated notification %s for %d/%d users", 
-                        self._id, success_count, len(users))
-            # Update local state
-            self._push_enabled = "push" in self._raw_details.get("channels", [])
-            self._email_enabled = "email" in self._raw_details.get("channels", [])
-        else:
-            # If all user-specific updates failed, try single update as fallback
-            _LOGGER.warning("All user-specific updates failed, trying single update")
-            self._update_notification_single()
-    
-    def _update_notification_via_automation(self, channel: str, enabled: bool):
-        """Update notification channel by updating the automation that contains it."""
+        """Update a notification channel for the alarm's configured receivers."""
         automation = self._uiProtectAlarms.automations.get(self._automation_id)
         if automation is None:
             raise NvrError(f"Alarm {self._automation_id} is unavailable for notification update")
@@ -179,26 +113,6 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
             if action.get("type") == "SEND_NOTIFICATION":
                 yield from action.get("metadata", {}).get("receivers", [])
 
-    def _update_notification_single(self):
-        """Update notification for current user only (fallback method)."""
-        if self._raw_details is None or self._id is None:
-            return
-        
-        update_payload = self._raw_details.copy()
-        
-        response, status_code = self._uiProtectAlarms.call_uiprotect_api(
-            UIProtectApi.UPDATE_NOTIFICATION, 
-            self._id, 
-            update_payload
-        )
-        if status_code == 200:
-            if response:
-                self.handle_server_update_base(response)
-            else:
-                # If response is empty, just update local state
-                self._push_enabled = "push" in self._raw_details.get("channels", [])
-                self._email_enabled = "email" in self._raw_details.get("channels", [])
-
     @property
     def raw_details(self):
         """Return the raw details of the notification."""
@@ -212,7 +126,6 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
         self._id = state.get("id")
         self._name = state.get("name") or state.get("type", "Unknown")
         
-        # Store automation_id if this notification was extracted from an automation
         self._automation_id = state.get("automation_id")
         
         # Parse channels to determine push and email status
