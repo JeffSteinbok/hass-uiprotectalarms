@@ -7,7 +7,12 @@ from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
+import requests
 import yaml
+
+from custom_components.uiprotectalarms.pyuiprotectalarms.exceptions import NvrError
+from custom_components.uiprotectalarms.pyuiprotectalarms.pyuiprotectautomation import PyUIProtectAutomation
+from custom_components.uiprotectalarms.pyuiprotectalarms.pyuiprotectnotification import PyUIProtectNotification
 
 from .imports import Helpers, PyUIProtectAlarms, UIProtectApi
 
@@ -123,6 +128,67 @@ class TestLogRedaction:
         assert "API response" in debug_log.text
         _assert_no_secrets(debug_log.text)
 
+    @pytest.mark.parametrize("notification", [False, True])
+    def test_rejected_alarm_update_surfaces_protect_reason(self, debug_log, notification):
+        """Protect's recorded 400 explanation reaches both kinds of switch errors."""
+        reason = "This operation is not available when global alarm manager is enabled"
+        rejection = requests.Response()
+        rejection.status_code = 400
+        rejection._content = json.dumps({
+            "error": reason,
+            "name": "BAD_REQUEST",
+            **BODY,
+            "details": "x" * 550 + "truncated-tail",
+        }).encode()
+        manager = PyUIProtectAlarms("protect.invalid", "someone", FAKE_PASSWORD)
+        details = {
+            "id": "alarm-id", "name": "Alarm", "enable": True,
+            "actions": [{"type": "SEND_NOTIFICATION", "metadata": {"receivers": [{"channels": ["push"]}]}}],
+        }
+        alarm = PyUIProtectAutomation(details, manager)
+        manager.automations[alarm.id] = alarm
+        target = PyUIProtectNotification(
+            {"id": alarm.id, "automation_id": alarm.id, "channels": ["push"]}, manager
+        ) if notification else alarm
+
+        with (
+            patch.object(manager, "is_authenticated", return_value=True),
+            patch(REQUESTS_PATH) as mock_requests,
+            pytest.raises(NvrError, match=reason) as error,
+        ):
+            mock_requests.get.return_value = _mock_response(details)
+            mock_requests.patch.return_value = rejection
+            setattr(target, "push_enabled" if notification else "enabled", False)
+
+        assert "(status 400)" in str(error.value)
+        assert alarm.enabled
+        if notification:
+            assert target.push_enabled
+        record, = [record for record in debug_log.records if "Protect response body:" in record.message]
+        assert record.levelno == logging.DEBUG
+        assert reason in record.message
+        assert len(record.message.split("Protect response body: ", 1)[1]) == 500
+        assert "truncated-tail" not in record.message
+        _assert_no_secrets(record.message)
+        _assert_no_secrets(str(error.value))
+
+    def test_rejected_fetch_reports_redacted_plain_text(self, debug_log):
+        """A non-JSON fetch failure keeps its status and masks echoed session values."""
+        rejection = requests.Response()
+        rejection.status_code = 502
+        rejection._content = f"Upstream unavailable for session {FAKE_COOKIE} ".encode() + b"x" * 550
+        with patch(REQUESTS_PATH) as mock_requests:
+            mock_requests.get.return_value = rejection
+            response, status = Helpers.call_json_api(
+                "https://protect.invalid", "/proxy/protect/api/automations", "get", {}, HEADERS
+            )
+
+        assert status == 502
+        assert response.message.startswith(f"Upstream unavailable for session {Helpers.REDACTED}")
+        assert len(response.message) == 160
+        assert "Upstream unavailable" in debug_log.text
+        _assert_no_secrets(debug_log.text)
+
     def test_global_automation_payload_stays_out_of_debug_log(self, debug_log):
         """Global actions may carry secrets under user-defined field names."""
         payload = {"actions_data": [[{"data": {"custom": "private-webhook-content"}}]]}
@@ -137,6 +203,27 @@ class TestLogRedaction:
         assert response == payload
         assert mock_requests.patch.call_args.kwargs["json"] == payload
         assert "private-webhook-content" not in debug_log.text
+
+    def test_rejected_global_automation_logs_only_diagnostic_fields(self, debug_log):
+        """A failed Global Automation write can also echo private webhook data."""
+        rejection = _mock_response({
+            "error": "Rule could not be paused",
+            "message": f"Authorization: {FAKE_AUTHORIZATION}",
+            "actions_data": [{"custom": "private-webhook-content"}],
+        })
+        rejection.status_code = 400
+        with patch(REQUESTS_PATH) as mock_requests:
+            mock_requests.put.return_value = rejection
+            response, status = Helpers.call_json_api(
+                "https://protect.invalid", "/api/v2/alarms/protect/rule-id/paused",
+                "put", {"paused": True}, HEADERS,
+            )
+
+        assert status == 400
+        assert response.message == "Rule could not be paused"
+        assert "Rule could not be paused" in debug_log.text
+        assert "private-webhook-content" not in debug_log.text
+        _assert_no_secrets(debug_log.text)
 
     def test_call_uiprotect_api_debug_log_has_no_session_secrets(self, debug_log):
         """The session cookie and CSRF token sent with every call stay out of the log."""
