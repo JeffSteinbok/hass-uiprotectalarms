@@ -12,8 +12,7 @@ import logging
 
 from homeassistant.exceptions import HomeAssistantError
 
-from .haimports import *  # pylint: disable=W0401,W0614
-from .pyuiprotectalarms import PyUIProtectAlarms
+from .haimports import SwitchEntity, SwitchEntityDescription
 from .pyuiprotectalarms.exceptions import UnifiProtectError
 from .pyuiprotectalarms.pyuiprotectnotification import PyUIProtectNotification
 from .baseentity import UIProtectAlarmsBaseEntityHA

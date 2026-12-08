@@ -4,7 +4,7 @@ import logging
 
 from .pyuiprotectalarms.pyuiprotectbaseobject import PyUIProtectBaseObject
 
-from .haimports import * # pylint: disable=W0401,W0614
+from .haimports import DeviceInfo, Entity
 
 from .const import (
     DOMAIN,

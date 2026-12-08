@@ -35,12 +35,12 @@ jobs:
     - name: Install dependencies for the current release
       if: matrix.home-assistant == 'current'
       run: python -m pip install -r requirements-ci.txt -r requirements.test.txt pylint
-    - name: Lint with pylint - Errors only
+    - name: Lint with pylint
       run: |
-        pylint --recursive=yes --reports=yes --disable=W,C,R .
+        pylint --recursive=yes --reports=yes --disable=W,C,R --enable=unused-import,unused-variable .
     - name: Run tests with pytest
       run: |
-        pytest
+        pytest --cov=custom_components.uiprotectalarms --cov-report=term-missing --cov-fail-under=90
 
   required:
     # Keep the check name required by the main branch ruleset.

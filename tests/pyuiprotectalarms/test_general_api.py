@@ -6,7 +6,7 @@ and methods needed to run the tests.
 """
 # import utils
 import logging
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 import pytest
 import requests
@@ -21,6 +21,12 @@ from .imports import UIProtectApi
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+
+
+def test_console_url_preserves_explicit_port():
+    """Normalize the console hostname and retain an explicit HTTPS port."""
+    manager = PyUIProtectAlarms("Console.Example:8443", "test-user", "test-password")
+    assert manager.base_url == "https://console.example:8443"
 
 
 def test_authenticate_rejects_non_json_response():
@@ -60,17 +66,12 @@ class TestGeneralAPI(TestBase):
         assert automation.name == "CO Alarm"
         assert automation.enabled is True
 
-        # Simulate a server-side change by modifying the raw_details locally
-        # (as if they drifted from what the server actually holds).
-        original_raw = automation._raw_details.copy()
-
         # Disable the automation via the setter
         automation.enabled = False
 
         # Verify that a GET call was made to refresh the specific automation
         # before the PATCH call to update it.
         api_calls = self.mock_api.call_args_list
-        call_apis = [c[0][0] for c in api_calls]  # first positional arg of each call
 
         # Find the refresh GET and the update PATCH calls
         get_calls = [c for c in api_calls

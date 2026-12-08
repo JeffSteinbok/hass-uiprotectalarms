@@ -1,4 +1,6 @@
-strenum
-requests
-voluptuous
+PyJWT>=2.8
+requests>=2.31
+urllib3>=1.26
+voluptuous>=0.13
+yarl>=1.9
 homeassistant

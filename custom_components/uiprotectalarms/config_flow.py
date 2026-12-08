@@ -4,10 +4,9 @@ from typing import Any
 
 import voluptuous as vol
 
-from .haimports import * # pylint: disable=W0401,W0614
+from .haimports import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, callback, config_entries
 from .const import (
     DOMAIN,
-    CONF_AUTO_RECONNECT,
     CONF_RULE_PREFIX,
     CONF_NOTIFICATION_SWITCHES,
     DEFAULT_NOTIFICATION_SWITCHES

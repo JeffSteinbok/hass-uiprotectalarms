@@ -4,10 +4,11 @@ Contains mocks for API calls and PyUIProtectAlarms setup.
 """
 # pylint: disable=W0201
 import logging
-import os
 from typing import Optional
 from unittest.mock import patch
 import pytest
+
+from tests.pyuiprotectalarms.call_json import get_response_from_file
 
 from .imports import PyUIProtectAlarms
 from . import defaults
@@ -19,7 +20,6 @@ PATCH_BASE_PATH = 'custom_components.uiprotectalarms.pyuiprotectalarms'
 PATCH_CALL_UIPROTECT_API = f'{PATCH_BASE_PATH}.PyUIProtectAlarms.call_uiprotect_api'
 
 Defaults = defaults.Defaults
-API_RESPONSE_BASE_PATH = Defaults.api_response_base_path
 
 
 class IntegrationTestBase:
@@ -58,8 +58,6 @@ class IntegrationTestBase:
         self.caplog = caplog
         self.mock_api = self.mock_api_call.start()
         self.mock_api.side_effect = self.call_uiprotect_api
-        self.mock_api.create_autospect()
-        self.mock_api.return_value.ok = True
         
         self.manager = PyUIProtectAlarms(
             host=Defaults.host,
@@ -87,10 +85,5 @@ class IntegrationTestBase:
             return (None, 404)
         
         if self._api_response_file_name:
-            import json
-            file_path = API_RESPONSE_BASE_PATH + self._api_response_file_name
-            if os.path.exists(file_path):
-                with open(file_path, 'r') as file:
-                    return (json.load(file), 200)
-        
+            return get_response_from_file(self._api_response_file_name), 200
         return ({}, 200)

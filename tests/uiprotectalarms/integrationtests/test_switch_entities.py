@@ -1,10 +1,9 @@
 """Tests for UIProtectAlarms automations."""
 # pylint: disable=used-before-assignment
 import logging
-from unittest.mock import patch
-import pytest
-from .imports import * # pylint: disable=W0401,W0614
+from unittest.mock import call, patch
 from .integrationtestbase import IntegrationTestBase, PATCH_CALL_UIPROTECT_API
+from custom_components.uiprotectalarms.pyuiprotectalarms.constants import UIProtectApi
 from custom_components.uiprotectalarms.switch import get_entries
 
 logger = logging.getLogger(__name__)
@@ -56,22 +55,18 @@ class TestUIProtectAutomations(IntegrationTestBase):
         automation_id = list(self.manager.automations.keys())[0]
         automation = self.manager.automations[automation_id]
         
-        initial_state = automation.enabled
-        logger.info(f"Initial state: {initial_state}")
-        
-        # Test disabling via property setter
-        with patch(PATCH_CALL_UIPROTECT_API) as mock_api:
-            mock_api.return_value = ({}, 200)
-            automation.enabled = False
-            # Verify API was called
-            assert mock_api.called
-        
-        # Test enabling via property setter
-        with patch(PATCH_CALL_UIPROTECT_API) as mock_api:
-            mock_api.return_value = ({}, 200)
-            automation.enabled = True
-            # Verify API was called
-            assert mock_api.called
+        for enabled, name in ((False, "CO Alarm (Disabled)"), (True, "CO Alarm")):
+            current = automation.raw_details
+            expected = {**current, "enable": enabled, "name": name}
+            with patch(PATCH_CALL_UIPROTECT_API) as mock_api:
+                mock_api.side_effect = [(current, 200), (expected, 200)]
+                automation.enabled = enabled
+
+            assert mock_api.call_args_list == [
+                call(UIProtectApi.GET_AUTOMATIONS, automation_id),
+                call(UIProtectApi.UPDATE_AUTOMATION, automation_id, expected),
+            ]
+            assert automation.enabled is enabled
 
     def test_automation_properties(self):
         """Test all automation properties are accessible."""

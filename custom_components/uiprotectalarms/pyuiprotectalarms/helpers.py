@@ -3,10 +3,13 @@
 import json
 import logging
 import re
-from typing import Optional, Union
+from dataclasses import dataclass
+from http import HTTPStatus
+from typing import Optional
 
 import jwt
 import requests
+from requests.exceptions import JSONDecodeError
 import urllib3
 
 from .exceptions import NvrError
@@ -22,9 +25,32 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Timeout for API calls in seconds
 API_TIMEOUT = 30
+ERROR_LOG_LIMIT = 500
+ERROR_MESSAGE_LIMIT = 160
 
-# Type alias for numeric values
-NUMERIC = Optional[Union[int, float, str]]
+
+def _truncate(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+@dataclass(frozen=True)
+class ProtectErrorResponse:
+    """Redacted excerpts of a failed Protect API response."""
+
+    body: str
+    message: str
+    global_alarm_manager_rejection: bool = False
+
+    @staticmethod
+    def suffix(response: object) -> str:
+        """Add Protect's reason to an existing status error when available."""
+        if isinstance(response, ProtectErrorResponse) and response.message:
+            hint = (
+                " (Check the Alarm Manager mode in UniFi Protect or update the integration.)"
+                if response.global_alarm_manager_rejection else ""
+            )
+            return f": {response.message}{hint}"
+        return ""
 
 
 class Helpers:
@@ -55,6 +81,12 @@ class Helpers:
 
     # A "key": "string value" pair inside a JSON string.
     _JSON_STRING_FIELD_RE = re.compile(r'"((?:[^"\\]|\\.)*)"(\s*:\s*)"((?:[^"\\]|\\.)*)"')
+    _CREDENTIAL_TEXT_RE = re.compile(
+        r"\b(?:bearer\s+\S+|(?:[\w-]*(?:cookie|csrf|authorization|password|passwd|"
+        r"token|secret|authkey|api[_-]?key)|tk)[\w-]*[\s\"']*[:=]|"
+        r"eyJ[\w-]+\.[\w-]+\.[\w-]+)",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def _should_redact_key(cls, key) -> bool:
@@ -199,6 +231,68 @@ class Helpers:
                 f"{method.upper()} {api} returned invalid JSON (HTTP {response.status_code})"
             ) from None
 
+    @classmethod
+    def _error_response(
+        cls, response: requests.Response, api: str, headers: dict | None
+    ) -> ProtectErrorResponse:
+        """Redact an unsuccessful reply before retaining excerpts."""
+        try:
+            payload = response.json()
+        except JSONDecodeError:
+            payload = response.text
+
+        # Global rules can contain arbitrary webhook data. Keep diagnostic fields only.
+        if api == GLOBAL_AUTOMATIONS_PATH or api.startswith(GLOBAL_AUTOMATIONS_PATH + "/"):
+            payload = {
+                key: payload[key]
+                for key in ("error", "message", "name", "code")
+                if isinstance(payload, dict) and isinstance(payload.get(key), (str, int))
+            } or cls.REDACTED
+
+        # A proxy may echo a credential in a free-form message instead of a JSON field.
+        credentials = set()
+        for source in (headers or {}, response.headers):
+            for key, value in source.items():
+                if value and cls._should_redact_key(key):
+                    credentials.add(value)
+                    if key.lower() in ("cookie", "set-cookie"):
+                        credentials.update(
+                            part.partition("=")[2].strip().strip('"')
+                            for part in value.split(";") if "=" in part
+                        )
+                    elif key.lower() == "authorization":
+                        credentials.add(value.rpartition(" ")[2])
+        credential_values = sorted(credentials - {""}, key=len, reverse=True)
+
+        def redact_text(value):
+            if isinstance(value, dict):
+                return {key: redact_text(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [redact_text(item) for item in value]
+            if isinstance(value, str):
+                if cls._CREDENTIAL_TEXT_RE.search(value) or (
+                    value.lstrip().startswith("<") and cls._SECRET_KEY_RE.search(value)
+                ):
+                    return cls.REDACTED
+                for secret in credential_values:
+                    value = value.replace(secret, cls.REDACTED)
+                return " ".join(value.split())
+            return value
+
+        safe_payload = redact_text(cls.redact_data(payload))
+        body = safe_payload if isinstance(safe_payload, str) else json.dumps(safe_payload)
+        message = body
+        if isinstance(safe_payload, dict):
+            for key in ("error", "message"):
+                if isinstance(safe_payload.get(key), str) and safe_payload[key]:
+                    message = safe_payload[key]
+                    break
+        return ProtectErrorResponse(
+            _truncate(body, ERROR_LOG_LIMIT),
+            _truncate(message, ERROR_MESSAGE_LIMIT),
+            global_alarm_manager_rejection="global alarm manager" in message.casefold(),
+        )
+
     @staticmethod
     def call_json_api(
         url: str,
@@ -206,7 +300,7 @@ class Helpers:
         method: str,
         json_object: Optional[dict] = None,
         headers: Optional[dict] = None,
-    ) -> tuple[dict, int]:
+    ) -> tuple[dict | list | ProtectErrorResponse | None, int]:
         """Make HTTP API calls and parse JSON response.
         
         Wrapper around call_api that extracts and parses JSON response data.
@@ -219,7 +313,7 @@ class Helpers:
             headers: Optional HTTP headers
             
         Returns:
-            Tuple of (parsed JSON response dict or None, HTTP status code)
+            Tuple of (parsed JSON or redacted error response, HTTP status code).
 
         Raises:
             NvrError: If a non-empty HTTP 200 response contains invalid JSON.
@@ -243,7 +337,23 @@ class Helpers:
             else:
                 # Return the real status code (e.g. 401) so callers can re-authenticate
                 status_code = response_object.status_code
-                _LOGGER.debug("Unable to fetch %s%s (status %s)", url, api, status_code)
+                if response_object.content:
+                    try:
+                        response = Helpers._error_response(response_object, api, headers)
+                    except Exception:  # pylint: disable=broad-exception-caught
+                        # Decoder or redactor errors may themselves contain the raw body.
+                        _LOGGER.debug("Unable to prepare Protect response body for logging")
+                is_write = method.lower() in ("patch", "put", "post")
+                expected_status = status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+                # A 204 confirms a successful Global Automation pause or resume.
+                if status_code == HTTPStatus.NO_CONTENT and api.startswith(GLOBAL_AUTOMATIONS_PATH + "/"):
+                    expected_status = True
+                _LOGGER.log(
+                    logging.WARNING if is_write and not expected_status else logging.DEBUG,
+                    "Protect %s %s%s (status %s)%s",
+                    method.upper(), url, api, status_code,
+                    f"; Protect response body: {response.body}" if response else "",
+                )
         return response, status_code
 
     @staticmethod
