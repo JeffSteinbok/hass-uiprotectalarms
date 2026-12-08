@@ -17,10 +17,11 @@ The integration exposes UniFi Protect alarms as Home Assistant switches. It sync
 - [Setup](#setup)
 - [Troubleshooting](#troubleshooting)
 - [Debugging](#debugging)
-- [To Do](#todo)
 
 <a name="installation"></a>
 ## Installation
+
+Home Assistant 2026.3 and later can display the integration's bundled alarm icon.
 
 ### Marketplace (Recommended)
 
@@ -69,7 +70,3 @@ logger:
     pyuiprotectalarms: debug
     custom_components.uiprotectalarms: debug
 ```
-
-<a name="todo"></a>
-## Future Ideas
-* Figure out how to have the integration image work. I don't want to put it in the same domain as the real UniFi Protect integration.
