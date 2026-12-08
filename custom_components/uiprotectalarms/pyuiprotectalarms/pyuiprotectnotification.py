@@ -10,6 +10,7 @@ from .constants import (
 )
 
 from .exceptions import NvrError
+from .helpers import ProtectErrorResponse
 from .pyuiprotectbaseobject import PyUIProtectBaseObject
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
@@ -157,7 +158,10 @@ class PyUIProtectNotification(PyUIProtectBaseObject):
                 UIProtectApi.UPDATE_AUTOMATION, self._automation_id, details
             )
             if status != 200:
-                raise NvrError(f"Unable to update alarm {self._automation_id} notifications (status {status})")
+                raise NvrError(
+                    f"Unable to update alarm {self._automation_id} notifications (status {status})"
+                    f"{ProtectErrorResponse.suffix(response)}"
+                )
 
             updated = {**details, **response} if isinstance(response, dict) else details
             channels = {

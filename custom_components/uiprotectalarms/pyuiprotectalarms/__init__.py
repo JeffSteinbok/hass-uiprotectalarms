@@ -17,7 +17,7 @@ from .constants import (
     UIPROTECT_API_METHOD
 )
 
-from .helpers import Helpers
+from .helpers import Helpers, ProtectErrorResponse
 from .exceptions import NvrError, NotAuthorized
 from .pyuiprotectautomation import PyUIProtectAutomation
 from .pyuiprotectnotification import PyUIProtectNotification
@@ -108,7 +108,9 @@ class PyUIProtectAlarms:
         """Return the users."""
         return self._users
 
-    def call_uiprotect_api(self, api: str, path:str = None, json_object: Optional[dict] = None) -> tuple[dict, int]:
+    def call_uiprotect_api(
+        self, api: str, path: str = None, json_object: Optional[dict] = None
+    ) -> tuple[dict | list | ProtectErrorResponse | None, int]:
         """Call the UIProtect API.
 
         For all calls except LOGIN this makes sure a valid session exists first
@@ -213,16 +215,23 @@ class PyUIProtectAlarms:
                 self._update_automations(response, global_automation=True)
                 return True
             if status not in (400, 401, 403, 404, 405, 501) and (status != 200 or response != []):
-                raise NvrError(f"Unable to load Global Automations (status {status})")
+                raise NvrError(
+                    f"Unable to load Global Automations (status {status})"
+                    f"{ProtectErrorResponse.suffix(response)}"
+                )
             if status in (401, 403) and any(alarm.is_global for alarm in self._automations.values()):
-                raise NvrError(f"Access to Global Automations was denied (status {status})")
+                raise NvrError(
+                    f"Access to Global Automations was denied (status {status})"
+                    f"{ProtectErrorResponse.suffix(response)}"
+                )
 
-            response, legacy_status = self.call_uiprotect_api(UIProtectApi.GET_AUTOMATIONS)
-            if legacy_status != 200 or not isinstance(response, list):
+            legacy_response, legacy_status = self.call_uiprotect_api(UIProtectApi.GET_AUTOMATIONS)
+            if legacy_status != 200 or not isinstance(legacy_response, list):
                 raise NvrError(
                     f"Unable to load automations (Global status {status}, Local status {legacy_status})"
+                    f"{ProtectErrorResponse.suffix(legacy_response) or ProtectErrorResponse.suffix(response)}"
                 )
-            self._update_automations(response)
+            self._update_automations(legacy_response)
 
         return True
 
