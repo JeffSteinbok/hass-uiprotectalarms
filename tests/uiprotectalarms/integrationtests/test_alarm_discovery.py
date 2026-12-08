@@ -536,6 +536,9 @@ class TestAlarmDiscovery(IntegrationTestBase):
             SimpleNamespace(domain="switch", unique_id="alarm-Enabled", entity_id="switch.driveway"),
             SimpleNamespace(domain="switch", unique_id="alarm-push", entity_id="switch.driveway_push"),
             SimpleNamespace(domain="switch", unique_id="legacy-email", entity_id="switch.custom_email"),
+            SimpleNamespace(domain="switch", unique_id="push", entity_id="switch.bare_push"),
+            SimpleNamespace(domain="switch", unique_id="-email", entity_id="switch.empty_id_email"),
+            SimpleNamespace(domain="sensor", unique_id="alarm-email", entity_id="sensor.alarm_email"),
         ]
         self._setup_integration(config_entry, registry=registry, registry_entries=registry_entries)
 

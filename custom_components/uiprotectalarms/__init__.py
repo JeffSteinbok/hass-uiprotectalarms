@@ -195,8 +195,10 @@ def _async_prune_notification_entities(
     registry = er.async_get(hass)
     for entry in er.async_entries_for_config_entry(registry, config_entry.entry_id):
         alarm_id, _, channel = entry.unique_id.rpartition("-")
+        # Cleanup always requires a complete <id>-<channel> switch ID, even when disabled.
         if (
             entry.domain == "switch"
+            and alarm_id.strip()
             and channel in ("push", "email")
             and (not enabled or (alarm_id in local_ids and alarm_id not in manager.notifications))
         ):
