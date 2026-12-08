@@ -258,11 +258,15 @@ class TestAlarmDiscovery(IntegrationTestBase):
             if offline:
                 return None, 0
             if api == UIProtectApi.GET_AUTOMATIONS:
-                return [{"id": "alarm", "name": "Driveway", "enable": True}], 200
-            if api == UIProtectApi.GET_USERS:
-                return [{"id": "user"}], 200
-            if api == UIProtectApi.GET_NOTIFICATIONS:
-                return [{"id": "notification", "name": "Driveway", "channels": ["push"]}], 200
+                return [{
+                    "id": "alarm",
+                    "name": "Driveway",
+                    "enable": True,
+                    "actions": [{
+                        "type": "SEND_NOTIFICATION",
+                        "metadata": {"receivers": [{"channels": ["push"]}]},
+                    }],
+                }], 200
             return None, 404
 
         self.mock_api.side_effect = mock_api
@@ -276,7 +280,7 @@ class TestAlarmDiscovery(IntegrationTestBase):
 
         entities = add_entities.call_args.args[0]
         assert {entity.unique_id for entity in entities} == {
-            "alarm-Enabled", "notification-push", "notification-email",
+            "alarm-Enabled", "alarm-push", "alarm-email",
         }
         for entity in entities:
             entity.hass = hass
@@ -287,7 +291,7 @@ class TestAlarmDiscovery(IntegrationTestBase):
         self.caplog.set_level(logging.INFO, logger="uiprotectalarms")
         with (
             patch.object(integration, "_async_alarms_updated") as alarms_updated,
-            patch.object(integration, "_async_remove_stale_notification_entities"),
+            patch.object(integration, "_async_prune_notification_entities"),
         ):
             offline = True
             if manual_failure:
@@ -377,7 +381,7 @@ class TestAlarmDiscovery(IntegrationTestBase):
             "new-Enabled", "new-push", "new-email",
         }
         assert {removal.args[0] for removal in registry.async_remove.call_args_list} == {
-            "switch.deleted-Enabled",
+            "switch.deleted-Enabled", "switch.deleted-push", "switch.deleted-email",
         }
         assert self.mock_api.call_args_list == [
             call(UIProtectApi.GET_GLOBAL_AUTOMATIONS), call(UIProtectApi.GET_AUTOMATIONS),
@@ -512,3 +516,29 @@ class TestAlarmDiscovery(IntegrationTestBase):
         assert before["existing"].email_enabled
         on_change.assert_called_once_with()
         registry.async_remove.assert_called_once_with("switch.retained_email")
+
+    @pytest.mark.parametrize("global_mode", [False, True], ids=["local", "global"])
+    def test_disabling_notifications_removes_all_notification_registry_entries(self, global_mode):
+        """Turning off notifications removes every notification switch for the entry."""
+        def mock_api(api):
+            if api == UIProtectApi.GET_GLOBAL_AUTOMATIONS:
+                if global_mode:
+                    return [{"id": "alarm", "title": "Driveway", "is_paused": False}], 200
+                return None, 404
+            assert api == UIProtectApi.GET_AUTOMATIONS
+            return [{"id": "alarm", "name": "Driveway", "enable": True}], 200
+
+        self.mock_api.side_effect = mock_api
+        config_entry = _config_entry()
+        config_entry.options = {CONF_NOTIFICATION_SWITCHES: False}
+        registry = MagicMock()
+        registry_entries = [
+            SimpleNamespace(domain="switch", unique_id="alarm-Enabled", entity_id="switch.driveway"),
+            SimpleNamespace(domain="switch", unique_id="alarm-push", entity_id="switch.driveway_push"),
+            SimpleNamespace(domain="switch", unique_id="legacy-email", entity_id="switch.custom_email"),
+        ]
+        self._setup_integration(config_entry, registry=registry, registry_entries=registry_entries)
+
+        assert registry.async_remove.call_args_list == [
+            call("switch.driveway_push"), call("switch.custom_email"),
+        ]

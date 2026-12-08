@@ -49,11 +49,14 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         CONF_NOTIFICATION_SWITCHES, DEFAULT_NOTIFICATION_SWITCHES
     )
 
+    notifications_loaded = False
     try:
         await hass.async_add_executor_job(pyuiprotectalarms_manager.authenticate)
         await hass.async_add_executor_job(pyuiprotectalarms_manager.load_automations)
         if notification_switches:
-            await hass.async_add_executor_job(pyuiprotectalarms_manager.load_notifications)
+            notifications_loaded = await hass.async_add_executor_job(
+                pyuiprotectalarms_manager.load_notifications
+            )
     except NotAuthorized as err:
         raise ConfigEntryAuthFailed(str(err)) from err
     except UnifiProtectError as err:
@@ -68,9 +71,10 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
             _LOGGER.info("Notification switches are unavailable on Global Automations consoles")
     else:
         _LOGGER.info("Push/email notification switches disabled in options")
-    _async_prune_notification_entities(
-        hass, config_entry, pyuiprotectalarms_manager, enabled=notification_switches
-    )
+    if not notification_switches or notifications_loaded:
+        _async_prune_notification_entities(
+            hass, config_entry, pyuiprotectalarms_manager, enabled=notification_switches
+        )
 
     # load_automations() raises on any error, so the alarm list is complete here:
     # remove switches of alarms that were deleted in UniFi Protect
@@ -159,20 +163,33 @@ def _async_remove_stale_alarm_entities(
     hass: HomeAssistant, config_entry: ConfigEntry, pyuiprotectalarms_manager
 ) -> None:
     """Remove alarm switches whose alarm is no longer in the loaded alarm list."""
-    _async_remove_stale_entities(
-        hass,
-        config_entry,
-        ("-Enabled",),
-        {f"{automation_id}-Enabled" for automation_id in pyuiprotectalarms_manager.automations.copy()},
-    )
+    registry = er.async_get(hass)
+    entries = er.async_entries_for_config_entry(registry, config_entry.entry_id)
+    stale_alarm_ids = {
+        entry.unique_id.removesuffix("-Enabled")
+        for entry in entries
+        if entry.domain == "switch"
+        and entry.unique_id.endswith("-Enabled")
+        and entry.unique_id.removesuffix("-Enabled") not in pyuiprotectalarms_manager.automations
+    }
+    stale_unique_ids = {f"{alarm_id}-Enabled" for alarm_id in stale_alarm_ids}
+    if not pyuiprotectalarms_manager.uses_global_automations:
+        stale_unique_ids.update(
+            f"{alarm_id}-{channel}" for alarm_id in stale_alarm_ids for channel in ("push", "email")
+        )
+
+    for entry in entries:
+        if entry.domain == "switch" and entry.unique_id in stale_unique_ids:
+            _LOGGER.info("Removing %s, it no longer exists in UniFi Protect", entry.entity_id)
+            registry.async_remove(entry.entity_id)
 
 
 def _async_prune_notification_entities(
     hass: HomeAssistant, config_entry: ConfigEntry, manager, *, enabled: bool
 ) -> None:
-    """Prune notification switches that belong to loaded Local alarms."""
+    """Remove disabled notification switches or stale switches of loaded Local alarms."""
     local_ids = {alarm.id for alarm in manager.automations.values() if not alarm.is_global}
-    if not local_ids:
+    if enabled and not local_ids:
         return
 
     registry = er.async_get(hass)
@@ -181,8 +198,7 @@ def _async_prune_notification_entities(
         if (
             entry.domain == "switch"
             and channel in ("push", "email")
-            and alarm_id in local_ids
-            and (not enabled or alarm_id not in manager.notifications)
+            and (not enabled or (alarm_id in local_ids and alarm_id not in manager.notifications))
         ):
             _LOGGER.info("Removing notification switch %s", entry.entity_id)
             registry.async_remove(entry.entity_id)
@@ -199,29 +215,6 @@ def _async_alarms_updated(
     """
     _async_remove_stale_alarm_entities(hass, config_entry, pyuiprotectalarms_manager)
     async_dispatcher_send(hass, SIGNAL_ALARMS_UPDATED.format(config_entry.entry_id))
-
-
-def _async_remove_stale_entities(
-    hass: HomeAssistant,
-    config_entry: ConfigEntry,
-    suffixes: tuple[str, ...],
-    valid_unique_ids: set[str],
-) -> None:
-    """Remove switches whose alarm/notification no longer exists in Protect.
-
-    Only entries of this config entry whose unique_id ends with one of the
-    given suffixes are considered, so the two switch types never affect
-    each other.
-    """
-    registry = er.async_get(hass)
-    for entry in er.async_entries_for_config_entry(registry, config_entry.entry_id):
-        if (
-            entry.domain == "switch"
-            and entry.unique_id.endswith(suffixes)
-            and entry.unique_id not in valid_unique_ids
-        ):
-            _LOGGER.info("Removing %s, it no longer exists in UniFi Protect", entry.entity_id)
-            registry.async_remove(entry.entity_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
