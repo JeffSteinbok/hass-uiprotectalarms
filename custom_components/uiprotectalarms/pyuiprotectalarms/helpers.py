@@ -4,6 +4,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Optional
 
 import jwt
@@ -38,12 +39,17 @@ class ProtectErrorResponse:
 
     body: str
     message: str
+    global_alarm_manager_rejection: bool = False
 
     @staticmethod
     def suffix(response: object) -> str:
         """Add Protect's reason to an existing status error when available."""
         if isinstance(response, ProtectErrorResponse) and response.message:
-            return f": {response.message}"
+            hint = (
+                " (Check the Alarm Manager mode in UniFi Protect or update the integration.)"
+                if response.global_alarm_manager_rejection else ""
+            )
+            return f": {response.message}{hint}"
         return ""
 
 
@@ -282,7 +288,9 @@ class Helpers:
                     message = safe_payload[key]
                     break
         return ProtectErrorResponse(
-            _truncate(body, ERROR_LOG_LIMIT), _truncate(message, ERROR_MESSAGE_LIMIT)
+            _truncate(body, ERROR_LOG_LIMIT),
+            _truncate(message, ERROR_MESSAGE_LIMIT),
+            global_alarm_manager_rejection="global alarm manager" in message.casefold(),
         )
 
     @staticmethod
@@ -330,10 +338,20 @@ class Helpers:
                 # Return the real status code (e.g. 401) so callers can re-authenticate
                 status_code = response_object.status_code
                 if response_object.content:
-                    response = Helpers._error_response(response_object, api, headers)
-                _LOGGER.debug(
-                    "Unable to fetch %s%s (status %s)%s",
-                    url, api, status_code,
+                    try:
+                        response = Helpers._error_response(response_object, api, headers)
+                    except Exception:  # pylint: disable=broad-exception-caught
+                        # Decoder or redactor errors may themselves contain the raw body.
+                        _LOGGER.debug("Unable to prepare Protect response body for logging")
+                is_write = method.lower() in ("patch", "put", "post")
+                expected_status = status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+                # A 204 confirms a successful Global Automation pause or resume.
+                if status_code == HTTPStatus.NO_CONTENT and api.startswith(GLOBAL_AUTOMATIONS_PATH + "/"):
+                    expected_status = True
+                _LOGGER.log(
+                    logging.WARNING if is_write and not expected_status else logging.DEBUG,
+                    "Protect %s %s%s (status %s)%s",
+                    method.upper(), url, api, status_code,
                     f"; Protect response body: {response.body}" if response else "",
                 )
         return response, status_code

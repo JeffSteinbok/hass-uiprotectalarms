@@ -161,11 +161,12 @@ class TestLogRedaction:
             setattr(target, "push_enabled" if notification else "enabled", False)
 
         assert "(status 400)" in str(error.value)
+        assert "Check the Alarm Manager mode in UniFi Protect or update the integration" in str(error.value)
         assert alarm.enabled
         if notification:
             assert target.push_enabled
         record, = [record for record in debug_log.records if "Protect response body:" in record.message]
-        assert record.levelno == logging.DEBUG
+        assert record.levelno == logging.WARNING
         assert reason in record.message
         assert len(record.message.split("Protect response body: ", 1)[1]) == 500
         assert "truncated-tail" not in record.message
@@ -187,6 +188,38 @@ class TestLogRedaction:
         assert response.message.startswith(f"Upstream unavailable for session {Helpers.REDACTED}")
         assert len(response.message) == 160
         assert "Upstream unavailable" in debug_log.text
+        record, = [record for record in debug_log.records if "Protect response body:" in record.message]
+        assert record.levelno == logging.DEBUG
+        _assert_no_secrets(debug_log.text)
+
+    @pytest.mark.parametrize("status_code", [401, 403])
+    def test_rejected_write_awaiting_reauthentication_logs_at_debug(self, debug_log, status_code):
+        """Authentication failures remain debug diagnostics when a write will retry."""
+        rejection = _mock_response({"error": "Session rejected"})
+        rejection.status_code = status_code
+        with patch(REQUESTS_PATH) as mock_requests:
+            mock_requests.post.return_value = rejection
+            _, status = Helpers.call_json_api(
+                "https://protect.invalid", "/proxy/protect/api/automations", "post", {}, HEADERS
+            )
+
+        assert status == status_code
+        record, = [record for record in debug_log.records if "Protect response body:" in record.message]
+        assert record.levelno == logging.DEBUG
+
+    def test_rejection_status_survives_error_body_decode_failure(self, debug_log):
+        """An unexpected decoding error leaves the status available to the caller."""
+        rejection = _mock_response({"password": FAKE_PASSWORD})
+        rejection.status_code = 400
+        rejection.json.side_effect = ValueError(FAKE_PASSWORD)
+        with patch(REQUESTS_PATH) as mock_requests:
+            mock_requests.patch.return_value = rejection
+            response, status = Helpers.call_json_api(
+                "https://protect.invalid", "/proxy/protect/api/automations", "patch", {}, HEADERS
+            )
+
+        assert (response, status) == (None, 400)
+        assert "(status 400)" in debug_log.text
         _assert_no_secrets(debug_log.text)
 
     def test_global_automation_payload_stays_out_of_debug_log(self, debug_log):
