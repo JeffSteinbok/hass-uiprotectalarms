@@ -1,8 +1,28 @@
 version: 2
 updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
-    allow:
-      - dependency-name: homeassistant
+    groups:
+      home-assistant:
+        patterns:
+          - homeassistant
+          - pytest-homeassistant-custom-component
+      python-dependencies:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - homeassistant
+          - pytest-homeassistant-custom-component
