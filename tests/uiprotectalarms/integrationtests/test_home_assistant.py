@@ -100,10 +100,8 @@ def protect_api(alarm):
             if json_object["password"] == "wrong-password":
                 return None, 401
             return {}, 200
-        if api in (UIProtectApi.GET_GLOBAL_AUTOMATIONS, UIProtectApi.GET_NOTIFICATIONS):
+        if api == UIProtectApi.GET_GLOBAL_AUTOMATIONS:
             return None, 404
-        if api == UIProtectApi.GET_USERS:
-            return [{"id": "first"}, {"id": "second"}], 200
         if api == UIProtectApi.GET_AUTOMATIONS:
             assert path in (None, ALARM_ID)
             return deepcopy(alarm if path else [alarm]), 200

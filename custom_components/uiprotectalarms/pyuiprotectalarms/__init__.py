@@ -54,10 +54,9 @@ class PyUIProtectAlarms:
         self._password = password
         
         self._automation_rule_prefix = None
+        self.uses_global_automations = False
         self._automations : dict[str, PyUIProtectAutomation] = {}
         self._notifications : dict[str, PyUIProtectNotification] = {}
-        self._notification_source = None
-        self._users : list[dict] = []
 
         self._last_sync_succeeded = True
         self._sync_listeners: set[Callable[[], None]] = set()
@@ -102,11 +101,6 @@ class PyUIProtectAlarms:
     def notifications(self) -> dict[PyUIProtectNotification]:
         """Return the notifications."""
         return self._notifications
-
-    @property
-    def users(self) -> list[dict]:
-        """Return the users."""
-        return self._users
 
     def call_uiprotect_api(
         self, api: str, path: str = None, json_object: Optional[dict] = None
@@ -246,6 +240,7 @@ class PyUIProtectAlarms:
             )
             return
 
+        self.uses_global_automations = global_automation
         seen_ids : set[str] = set()
         for automation_details in response:
             automation_id : str = automation_details.get("id")
@@ -269,50 +264,10 @@ class PyUIProtectAlarms:
             del self._automations[automation_id]
 
 
-    def load_users(self) -> bool:
-        """Load list of users from the Unifi Protect API."""
-        _LOGGER.debug("PyUIProtectAlarms: load_users")
-
-        response, status_code = self.call_uiprotect_api(UIProtectApi.GET_USERS)
-        if status_code != 200:  
-            _LOGGER.warning("Unable to load users, status code: %s", status_code)
-            return False
-
-        if not isinstance(response, list):
-            _LOGGER.warning("Users response is not a list: %s", type(response))
-            return False
-
-        self._users = response
-        _LOGGER.info("Loaded %d users from UniFi Protect", len(self._users))
-        return True
-
-    def load_notifications(self, reuse_source: bool = False) -> bool:
-        """Load notification settings, reusing alarm data when available."""
+    def load_notifications(self) -> bool:
+        """Reconcile notification switches with the loaded Local alarms."""
         with self._automations_lock:
-            if reuse_source and self._notification_source == "automations":
-                return self._update_notifications(self._extract_notifications_from_automations())
-
-            if not self._users:
-                self.load_users()
-
-            response, status = self.call_uiprotect_api(UIProtectApi.GET_NOTIFICATIONS)
-            if status == 200 and isinstance(response, list) and response:
-                if not self._update_notifications(response):
-                    return False
-                self._notification_source = "dedicated"
-                return True
-
-            # A failed request cannot establish that the dedicated IDs are gone.
-            if self._notification_source == "dedicated":
-                return False
-
-            _LOGGER.info("Notifications endpoint unavailable (status %s), using alarms", status)
-            notifications = self._extract_notifications_from_automations()
-            if not notifications or not self._update_notifications(notifications):
-                return False
-
-            self._notification_source = "automations"
-            return True
+            return self._update_notifications(self._extract_notifications_from_automations())
 
     def _extract_notifications_from_automations(self) -> list[dict]:
         """Build notification data for each Local alarm with a notification action."""

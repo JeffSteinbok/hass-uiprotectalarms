@@ -86,7 +86,6 @@ def _get_diagnostics(manager: PyUIProtectAlarms) -> dict[str, Any]:
             }
             for notification in notifications
         ],
-        "user_count": len(manager.users),
     }
 
 
