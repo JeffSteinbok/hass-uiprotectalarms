@@ -1,6 +1,6 @@
-PyJWT>=2.8
-requests>=2.31
-urllib3>=1.26
-voluptuous>=0.13
-yarl>=1.9
+PyJWT>=2.15.1
+requests>=2.34.2
+urllib3>=2.8.0
+voluptuous>=0.16.0
+yarl>=1.25.1
 homeassistant
