@@ -1,4 +1,4 @@
-"""Verify the release workflow's branch, validation, and publishing rules."""
+"""Verify the release workflows open a PR and publish only from a verified merge."""
 
 from pathlib import Path
 
@@ -6,7 +6,6 @@ import yaml
 
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
-MAIN_ONLY = "github.ref == 'refs/heads/main'"
 
 
 def load_workflow(name):
@@ -14,33 +13,23 @@ def load_workflow(name):
     return yaml.load((WORKFLOWS / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
 
-def test_release_requires_main_and_all_validations():
-    """Require every validation to pass before a release from main."""
+def test_release_automation_opens_a_pr_and_never_pushes_main():
+    """The release job may only push a release branch and open a PR."""
+    text = (WORKFLOWS / "release.yaml").read_text(encoding="utf-8")
     jobs = load_workflow("release.yaml")["jobs"]
-    validations = {
-        "test": "common-tests.yaml",
-        "hassfest": "hassfest.yaml",
-        "hacs": "hacs_validate.yaml",
-    }
 
-    assert jobs["release"]["if"] == MAIN_ONLY
-    assert set(jobs["release"]["needs"]) == validations.keys()
-    for job, workflow in validations.items():
-        assert jobs[job]["if"] == MAIN_ONLY
-        assert jobs[job]["uses"] == f"./.github/workflows/{workflow}"
-        assert "workflow_call" in load_workflow(workflow)["on"]
+    assert set(jobs) == {"prepare"}
+    assert jobs["prepare"]["if"] == "github.ref == 'refs/heads/main'"
+    assert 'HEAD:refs/heads/release/$VERSION' in text
+    assert "refs/heads/main" not in text.replace("github.ref == 'refs/heads/main'", "")
+    assert "PAT_TOKEN" not in text
 
 
-def test_release_pushes_main_and_tag_atomically_and_generates_notes():
-    """Check both push attempts and the release configuration."""
-    steps = load_workflow("release.yaml")["jobs"]["release"]["steps"]
-    push = next(step for step in steps if step.get("name") == "Push version bump")
-    expected_push = 'git push --atomic origin "HEAD:refs/heads/main" "refs/tags/v$VERSION"'
-    assert [line.strip() for line in push["run"].splitlines() if "git push" in line] == [
-        f"if ! {expected_push}; then",
-        expected_push,
-    ]
+def test_publish_requires_gate_main_push_and_a_version_bump():
+    """Tag and publish only after the gate passes on a push to main."""
+    jobs = load_workflow("ci.yaml")["jobs"]
+    condition = " ".join(jobs["publish"]["if"].split())
 
-    publish = next(step for step in steps if step.get("name") == "Create GitHub Release")
-    assert publish["with"]["generate_release_notes"] == "true"
-    assert publish["with"]["tag_name"] == "v${{ steps.bump.outputs.version }}"
+    assert set(jobs["publish"]["needs"]) == {"classify", "gate"}
+    for required in ("github.event_name == 'push'", "github.ref == 'refs/heads/main'", "needs.gate.result == 'success'"):
+        assert required in condition
