@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       bump_type:
-        description: 'Version bump type'
+        description: Version bump type
         required: true
         type: choice
         options:
@@ -14,77 +14,34 @@ on:
         default: patch
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 jobs:
-  test:
+  prepare:
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/common-tests.yaml
-  hassfest:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/hassfest.yaml
-  hacs:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/hacs_validate.yaml
-
-  release:
-    if: github.ref == 'refs/heads/main'
-    needs: [test, hassfest, hacs]
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
-    
     steps:
-    - uses: actions/checkout@v7
-      with:
-        token: ${{ secrets.PAT_TOKEN }}
-    - name: Set up Python 3.13
-      uses: actions/setup-python@v7
-      with:
-        python-version: "3.13"
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install bump2version
-    
-    - name: Configure Git
-      run: |
-        git config --local user.email "github-actions[bot]@users.noreply.github.com"
-        git config --local user.name "github-actions[bot]"
-    
-    - name: Bump version
-      id: bump
-      run: |
-        # Extract current version from manifest.json
-        CURRENT_VERSION=$(grep -Po '"version": "\K[^"]*' custom_components/uiprotectalarms/manifest.json)
-        BUMP_TYPE="${{ github.event.inputs.bump_type }}"
-        
-        echo "Current version: $CURRENT_VERSION"
-        echo "Bump type: $BUMP_TYPE"
-        
-        # Bump the version using bump2version
-        bump2version --current-version "$CURRENT_VERSION" "$BUMP_TYPE"
-        
-        # Get the new version
-        NEW_VERSION=$(grep -Po '"version": "\K[^"]*' custom_components/uiprotectalarms/manifest.json)
-        echo "New version: $NEW_VERSION"
-        echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
-    
-    - name: Push version bump
-      env:
-        VERSION: ${{ steps.bump.outputs.version }}
-      run: |
-        # Publish the bump commit and its tag together.
-        if ! git push --atomic origin "HEAD:refs/heads/main" "refs/tags/v$VERSION"; then
-          sleep 5
-          git push --atomic origin "HEAD:refs/heads/main" "refs/tags/v$VERSION"
-        fi
-    
-    - name: Create GitHub Release
-      uses: softprops/action-gh-release@v3
-      with:
-        tag_name: v${{ steps.bump.outputs.version }}
-        name: Release v${{ steps.bump.outputs.version }}
-        draft: true
-        prerelease: false
-        generate_release_notes: true
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Prepare version bump
+        env:
+          BUMP_TYPE: ${{ inputs.bump_type }}
+        run: |
+          python -m pip install bump2version
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          bump2version --no-tag "$BUMP_TYPE"
+          version=$(python scripts/release.py classify "$GITHUB_SHA")
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Open release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push origin "HEAD:refs/heads/release/$VERSION"
+          gh pr create --base main --head "release/$VERSION" \
+            --title "Release v$VERSION" \
+            --body "Review the version bump and approve CI if prompted. Merging publishes v$VERSION from the merged commit."
