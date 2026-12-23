@@ -40,7 +40,7 @@ pytest --cov=custom_components.uiprotectalarms
 
 ## Test Requirements
 
-Use Python 3.13 to match CI. Install the runtime and test dependencies from the repository root.
+Home Assistant 2026.10.0 requires Python 3.14.2 or later. Both CI jobs use Python 3.14. Install the runtime and test dependencies from the repository root.
 ```bash
 python -m pip install -r requirements.txt -r requirements.test.txt
 ```

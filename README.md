@@ -21,7 +21,7 @@ The integration exposes UniFi Protect alarms as Home Assistant switches. It sync
 <a name="installation"></a>
 ## Installation
 
-This integration requires Home Assistant 2026.10.0 or later and Python 3.14 or later.
+This integration requires Home Assistant 2026.10.0 or later and Python 3.14.2 or later.
 
 ### Marketplace (Recommended)
 
