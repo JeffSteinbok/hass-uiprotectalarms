@@ -21,7 +21,7 @@ The integration exposes UniFi Protect alarms as Home Assistant switches. It sync
 <a name="installation"></a>
 ## Installation
 
-Home Assistant 2026.3 and later can display the integration's bundled alarm icon.
+This integration requires Home Assistant 2026.10.0 or later and Python 3.14.2 or later.
 
 ### Marketplace (Recommended)
 
@@ -31,11 +31,11 @@ On Home Assistant 2026.11 and later, add this integration as a custom repository
 1. Connect GitHub if prompted. If Marketplace asks for a **Type**, choose **Integration**. Confirm the addition.
 1. Open the repository in Marketplace and select **Install** to open the **Add Integration** flow immediately. Configure the integration from that flow. Restart Home Assistant after updates.
 
-#### Home Assistant 2026.10 and older (HACS)
+### HACS (Home Assistant 2026.10)
 
 [![Open in HACS](https://img.shields.io/badge/HACS-Open%20repository-41BDF5.svg?style=for-the-badge)](https://my.home-assistant.io/redirect/hacs_repository/?owner=JeffSteinbok&repository=hass-uiprotectalarms&category=integration)
 
-1. Use the **HACS Open repository** button to open the repository in HACS on Home Assistant 2026.10 or older. You can also add `https://github.com/JeffSteinbok/hass-uiprotectalarms` as a custom repository in HACS with the category **Integration**.
+1. Use the **HACS Open repository** button to open the repository in HACS. You can also add `https://github.com/JeffSteinbok/hass-uiprotectalarms` as a custom repository in HACS with the category **Integration**.
 1. Search for `jeffsteinbok/hass-uiprotectalarms` in HACS and install it.
 1. Restart Home Assistant and configure the integration from the **Add Integration** flow.
 
